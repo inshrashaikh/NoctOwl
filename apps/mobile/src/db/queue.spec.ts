@@ -131,6 +131,30 @@ describe('SQLite queue operations', () => {
     expect(db.runAsync).toHaveBeenCalledWith('DELETE FROM auth', []);
   });
 
+  it('enqueues an EMERGENCY offline action', async () => {
+    const db = createMockDb();
+    const id = await enqueue(
+      'EMERGENCY',
+      { tripId: 'trip-sos-1', metadata: { source: 'mobile_sos' } },
+      '2026-11-25T20:00:00.000Z',
+      db,
+    );
+
+    expect(id).toEqual(expect.any(String));
+    expect(db.runAsync).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO offline_queue'),
+      [
+        id,
+        'EMERGENCY',
+        JSON.stringify({
+          tripId: 'trip-sos-1',
+          metadata: { source: 'mobile_sos' },
+        }),
+        '2026-11-25T20:00:00.000Z',
+      ],
+    );
+  });
+
   it('falls back to getDatabase() when no dbOverride is provided', async () => {
     const db = createMockDb();
     (getDatabase as jest.Mock).mockResolvedValue(db);

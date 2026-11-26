@@ -1,8 +1,10 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { ingestLocation } from '../api/tracking';
+import { recordHarshEvent } from '../api/trips';
 import { RouteDeviationTracker } from '../bot/routeDeviation';
 import { enqueue, saveLocalTripLocation } from '../db/queue';
+import { HarshEventDetector } from '../sensors/harsh-event-detector';
 import { useBotStore } from '../store/botStore';
 import { useTripStore } from '../store/tripStore';
 import { flush } from '../sync/syncEngine';
@@ -10,6 +12,8 @@ import { requestLocationPermissions } from './permissions';
 
 export const BACKGROUND_LOCATION_TASK = 'noctowl-background-location';
 const deviationTracker = new RouteDeviationTracker();
+
+const harshEventDetector = new HarshEventDetector();
 
 export interface LocationSample {
   lat: number;
@@ -35,12 +39,14 @@ if (typeof TaskManager.defineTask === 'function') {
         return;
       }
 
-      if (!activeTrackedTripId || !data?.locations?.length) {
+      const tripId =
+        activeTrackedTripId || useTripStore.getState().activeTrip?.id;
+      if (!tripId || !data?.locations?.length) {
         return;
       }
 
       for (const loc of data.locations) {
-        await handleLocationSample(activeTrackedTripId, {
+        await handleLocationSample(tripId, {
           lat: loc.coords.latitude,
           lon: loc.coords.longitude,
           accuracy: loc.coords.accuracy,
@@ -130,6 +136,35 @@ export async function startTripTracking(tripId: string): Promise<void> {
   activeTrackedTripId = tripId;
   useTripStore.getState().setIsTracking(true);
 
+  harshEventDetector.start(async (type) => {
+    const loc = useTripStore.getState().latestLocation;
+    const lat = loc?.lat ?? 19.8762;
+    const lon = loc?.lon ?? 75.3433;
+    const timestampIso = new Date().toISOString();
+
+    await enqueue(
+      'HARSH_EVENT',
+      {
+        tripId,
+        type,
+        lat,
+        lon,
+      },
+      timestampIso,
+    );
+
+    try {
+      await recordHarshEvent(tripId, {
+        type,
+        lat,
+        lon,
+        timestamp: timestampIso,
+      });
+    } catch (e) {
+      console.warn('Harsh event live upload failed, retained in offline queue:', e);
+    }
+  });
+
   const alreadyStarted = await Location.hasStartedLocationUpdatesAsync(
     BACKGROUND_LOCATION_TASK,
   );
@@ -138,18 +173,32 @@ export async function startTripTracking(tripId: string): Promise<void> {
       accuracy: Location.Accuracy.High,
       timeInterval: 10_000,
       distanceInterval: 50,
+      showsBackgroundLocationIndicator: true,
       foregroundService: {
         notificationTitle: 'NoctOwl Trip Protection Active',
-        notificationBody: 'Sharing safety telemetry in the background.',
+        notificationBody: 'NoctOwl is tracking your trip for safety',
       },
     });
   }
+}
+
+export async function ensureTrackingAlive(tripId: string): Promise<boolean> {
+  const isStarted = await Location.hasStartedLocationUpdatesAsync(
+    BACKGROUND_LOCATION_TASK,
+  );
+  if (!isStarted) {
+    console.log('Watchdog: background tracking not running, restarting...');
+    await startTripTracking(tripId);
+    return true;
+  }
+  return false;
 }
 
 export async function stopTripTracking(): Promise<void> {
   activeTrackedTripId = null;
   deviationTracker.reset();
   useTripStore.getState().setIsTracking(false);
+  harshEventDetector.stop();
 
   try {
     const started = await Location.hasStartedLocationUpdatesAsync(

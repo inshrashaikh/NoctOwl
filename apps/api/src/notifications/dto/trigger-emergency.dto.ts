@@ -9,6 +9,10 @@ import { Prisma } from '@prisma/client';
 
 export class TriggerEmergencyDto {
   @IsOptional()
+  @IsString()
+  clientId?: string;
+
+  @IsOptional()
   @IsUUID()
   tripId?: string;
 

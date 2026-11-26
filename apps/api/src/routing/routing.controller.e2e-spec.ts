@@ -64,5 +64,38 @@ describe('RoutingController (e2e)', () => {
     expect(cachedRouteRes.body.cached).toBe(true);
     expect(cachedRouteRes.body.distanceKm).toBe(18.45);
     expect(valhallaMock.route).toHaveBeenCalledTimes(1);
+
+    // Safe route calculation test
+    valhallaMock.route.mockClear();
+    valhallaMock.route.mockResolvedValue({
+      summary: { length: 18.45, time: 1500, cost: 200 },
+      legs: [
+        {
+          summary: { length: 18.45, time: 1500, cost: 200 },
+          shape: 'mock_polyline_shape',
+        },
+      ],
+    });
+
+    const safeRouteRes = await request(app.getHttpServer())
+      .post(`/trips/${tripId}/safe-route`)
+      .set('Authorization', `Bearer ${user.accessToken}`)
+      .expect(200);
+
+    expect(safeRouteRes.body.recommended).toBeDefined();
+    expect(safeRouteRes.body.recommended.recommended).toBe(true);
+    expect(safeRouteRes.body.recommended.legs[0].shape).toBeDefined();
+    expect(safeRouteRes.body.shortest).toBeDefined();
+    expect(safeRouteRes.body.shortest.recommended).toBe(false);
+    expect(safeRouteRes.body.shortest.legs[0].shape).toBeDefined();
+    expect(safeRouteRes.body.riskScore).toBeDefined();
+    expect(valhallaMock.route).toHaveBeenCalledTimes(2);
+
+    // Non-owned trip safe-route returns 403
+    const anotherUser = await authenticateTestUser(app);
+    await request(app.getHttpServer())
+      .post(`/trips/${tripId}/safe-route`)
+      .set('Authorization', `Bearer ${anotherUser.accessToken}`)
+      .expect(403);
   });
 });

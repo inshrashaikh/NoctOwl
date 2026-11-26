@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
-import { TripStatus } from '@prisma/client';
+import { EscalationTrigger, TripStatus } from '@prisma/client';
 import request from 'supertest';
+import { PrismaService } from '../prisma/prisma.service';
 import {
   authenticateTestUser,
   closeTestApp,
@@ -85,5 +86,63 @@ describe('TrackingController (e2e)', () => {
       .expect(200);
     expect(listRes.body).toHaveLength(1);
     expect(listRes.body[0].id).toBe(firstRes.body.locationId);
+
+    // Route deviation test: seed RouteCache, ingest 3 far points -> EscalationEvent ROUTE_DEVIATION
+    const prisma = app.get(PrismaService);
+    // Polyline for coordinates around (19.865, 75.318)
+    await prisma.routeCache.upsert({
+      where: { tripId },
+      create: {
+        tripId,
+        routeData: {
+          trip: {
+            summary: { length: 5, time: 600 },
+            legs: [
+              {
+                summary: { length: 5, time: 600 },
+                shape: '_p~iF~ps|U_ulLnnqC_mqNvxq`@',
+              },
+            ],
+          },
+        },
+      },
+      update: {},
+    });
+
+    // Wait for throttle window to clear before starting deviation ingest
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+
+    // Ingest 3 locations far from route (> 500m)
+    for (let i = 0; i < 3; i++) {
+      await request(app.getHttpServer())
+        .post(`/trips/${tripId}/locations`)
+        .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({
+          lat: 19.99 + i * 0.01,
+          lon: 75.55 + i * 0.01,
+          timestamp: new Date().toISOString(),
+        })
+        .expect(201);
+      // sleep 1.1s to bypass 1s throttle
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+    }
+
+    const escalationEvent = await prisma.escalationEvent.findFirst({
+      where: {
+        tripId,
+        triggerType: EscalationTrigger.ROUTE_DEVIATION,
+      },
+    });
+    expect(escalationEvent).toBeDefined();
+    expect(escalationEvent?.triggerType).toBe(EscalationTrigger.ROUTE_DEVIATION);
+
+    // Inactivity safe-check endpoint test: cancels escalation
+    const safeCheckRes = await request(app.getHttpServer())
+      .post(`/trips/${tripId}/safe-check`)
+      .set('Authorization', `Bearer ${user.accessToken}`)
+      .expect(200);
+
+    expect(safeCheckRes.body.safe).toBe(true);
+    expect(safeCheckRes.body.status).toBe('SAFE');
   });
 });

@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -14,6 +15,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { IsNumber, IsOptional } from 'class-validator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import {
   AuthenticatedUser,
@@ -23,7 +25,18 @@ import {
   EtaResult,
   RouteCalculationResult,
   RoutingService,
+  SafeRouteResult,
 } from './routing.service';
+
+export class SafeRouteDto {
+  @IsOptional()
+  @IsNumber()
+  endLat?: number;
+
+  @IsOptional()
+  @IsNumber()
+  endLon?: number;
+}
 
 @ApiTags('Routing')
 @ApiBearerAuth()
@@ -41,6 +54,23 @@ export class RoutingController {
     @Param('tripId', new ParseUUIDPipe()) tripId: string,
   ): Promise<RouteCalculationResult> {
     return this.routingService.calculateRoute(tripId, user.userId);
+  }
+
+  @Post('safe-route')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Calculate recommended safe route and shortest route with risk scoring',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Safe route and shortest route returned with risk assessment',
+  })
+  calculateSafeRoute(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', new ParseUUIDPipe()) tripId: string,
+    @Body() dto?: SafeRouteDto,
+  ): Promise<SafeRouteResult> {
+    return this.routingService.calculateSafeRoute(tripId, user.userId, dto);
   }
 
   @Get('eta')

@@ -149,6 +149,26 @@ class TrackingSocketClient {
     this.socket?.emit('trip:leave', { tripId });
   }
 
+  getSocket(): Socket | null {
+    return this.socket;
+  }
+
+  onDeviation(callback: (data: { distanceMeters: number }) => void): () => void {
+    if (!this.socket) return () => {};
+    this.socket.on('trip:deviation', callback);
+    return () => {
+      this.socket?.off('trip:deviation', callback);
+    };
+  }
+
+  onInactivityCheck(callback: (data: { message: string }) => void): () => void {
+    if (!this.socket) return () => {};
+    this.socket.on('trip:inactivity_check', callback);
+    return () => {
+      this.socket?.off('trip:inactivity_check', callback);
+    };
+  }
+
   disconnect(): void {
     this.refreshingAuth = false;
     this.socket?.disconnect();

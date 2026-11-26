@@ -11,6 +11,7 @@ import { Trip, TripLocation, TripStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TrackingGateway } from '../realtime/tracking.gateway';
 import { RedisService } from '../redis/redis.service';
+import { DeviationMonitorService } from './deviation-monitor.service';
 import { IngestLocationDto } from './dto/ingest-location.dto';
 
 const MAX_TIMESTAMP_AGE_MS = 5 * 60 * 1000;
@@ -36,6 +37,7 @@ export class TrackingService {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly trackingGateway: TrackingGateway,
+    private readonly deviationMonitorService: DeviationMonitorService,
   ) {}
 
   async ingestLocation(
@@ -94,6 +96,17 @@ export class TrackingService {
     this.logger.log(
       `Ingested location ${location.id} for trip=${tripId} user=${userId}`,
     );
+
+    try {
+      await this.deviationMonitorService.check(
+        tripId,
+        location.lat,
+        location.lon,
+        userId,
+      );
+    } catch (err) {
+      this.logger.warn(`Deviation monitor check failed: ${err}`);
+    }
 
     return {
       locationId: location.id,

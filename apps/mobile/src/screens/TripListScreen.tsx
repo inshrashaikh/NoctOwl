@@ -91,9 +91,15 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
         </Pressable>
         <Pressable
           style={styles.secondaryButton}
-          onPress={() => navigation.navigate('Contacts')}
+          onPress={() => navigation.navigate('Guardians')}
         >
-          <Text style={styles.secondaryButtonText}>Contacts</Text>
+          <Text style={styles.secondaryButtonText}>Guardians</Text>
+        </Pressable>
+        <Pressable
+          style={styles.secondaryButton}
+          onPress={() => navigation.navigate('Onboarding')}
+        >
+          <Text style={styles.secondaryButtonText}>Profile</Text>
         </Pressable>
         <Pressable
           style={styles.logoutButton}

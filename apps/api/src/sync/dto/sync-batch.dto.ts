@@ -13,6 +13,8 @@ export enum SyncActionType {
   LOCATION = 'LOCATION',
   TRIP_STATUS = 'TRIP_STATUS',
   GEOFENCE_CHECK = 'GEOFENCE_CHECK',
+  EMERGENCY = 'EMERGENCY',
+  HARSH_EVENT = 'HARSH_EVENT',
 }
 
 export class SyncActionDto {

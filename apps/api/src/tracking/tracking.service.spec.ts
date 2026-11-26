@@ -10,6 +10,7 @@ import { TripStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TrackingGateway } from '../realtime/tracking.gateway';
 import { RedisService } from '../redis/redis.service';
+import { DeviationMonitorService } from './deviation-monitor.service';
 import { TrackingService } from './tracking.service';
 
 describe('TrackingService', () => {
@@ -20,6 +21,7 @@ describe('TrackingService', () => {
   };
   let redis: { setIfNotExists: jest.Mock };
   let gateway: { broadcastLocation: jest.Mock };
+  let deviationMonitor: { checkDeviation: jest.Mock };
 
   beforeEach(async () => {
     prisma = {
@@ -28,6 +30,7 @@ describe('TrackingService', () => {
     };
     redis = { setIfNotExists: jest.fn() };
     gateway = { broadcastLocation: jest.fn() };
+    deviationMonitor = { checkDeviation: jest.fn() };
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -35,6 +38,7 @@ describe('TrackingService', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: RedisService, useValue: redis },
         { provide: TrackingGateway, useValue: gateway },
+        { provide: DeviationMonitorService, useValue: deviationMonitor },
       ],
     }).compile();
 

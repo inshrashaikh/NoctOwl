@@ -1,5 +1,10 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { TripStatus } from '@prisma/client';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
+import { HarshEventType, Prisma, TripStatus } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import {
   IsEnum,
@@ -13,6 +18,7 @@ import {
   validate,
 } from 'class-validator';
 import { GeofencingService } from '../geofencing/geofencing.service';
+import { NotificationService } from '../notifications/notification.service';
 import { RedisService } from '../redis/redis.service';
 import { TrackingService } from '../tracking/tracking.service';
 import { TripsService } from '../trips/trips.service';
@@ -90,6 +96,7 @@ export class SyncService {
     private readonly trackingService: TrackingService,
     private readonly tripsService: TripsService,
     private readonly geofencingService: GeofencingService,
+    @Optional() private readonly notificationService?: NotificationService,
   ) {}
 
   async processBatch(
@@ -173,6 +180,37 @@ export class SyncService {
         await this.geofencingService.checkGeofence(userId, payload.tripId, {
           lat: payload.lat,
           lon: payload.lon,
+        });
+        return;
+      }
+
+      case SyncActionType.EMERGENCY: {
+        if (this.notificationService) {
+          const payload = (action.payload || {}) as {
+            tripId?: string;
+            metadata?: Record<string, unknown>;
+          };
+          await this.notificationService.triggerEmergency(userId, {
+            tripId: payload.tripId,
+            clientId: action.clientId,
+            metadata: payload.metadata as Prisma.InputJsonValue,
+          });
+        }
+        return;
+      }
+
+      case SyncActionType.HARSH_EVENT: {
+        const payload = (action.payload || {}) as {
+          tripId: string;
+          type: HarshEventType;
+          lat: number;
+          lon: number;
+        };
+        await this.tripsService.recordHarshEvent(userId, payload.tripId, {
+          type: payload.type,
+          lat: payload.lat,
+          lon: payload.lon,
+          timestamp: action.occurredAt,
         });
         return;
       }

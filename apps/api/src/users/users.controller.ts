@@ -21,6 +21,9 @@ import {
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { CreateContactDto } from './dto/create-contact.dto';
+import { CreateGuardianDto } from './dto/create-guardian.dto';
+import { EscalationConfigDto } from './dto/escalation-config.dto';
+import { OnboardingDto } from './dto/onboarding.dto';
 import { UpdateContactDto } from './dto/update-contact.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UsersService } from './users.service';
@@ -47,6 +50,53 @@ export class UsersController {
     @Body() dto: UpdateProfileDto,
   ) {
     return this.usersService.updateProfile(user.userId, dto);
+  }
+
+  @Patch('onboarding')
+  @ApiOperation({ summary: 'Update onboarding details (profession, gender, home location)' })
+  @ApiResponse({ status: 200, description: 'User onboarding details updated' })
+  updateOnboarding(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: OnboardingDto,
+  ) {
+    return this.usersService.updateOnboarding(user.userId, dto);
+  }
+
+  @Get('guardians')
+  @ApiOperation({ summary: 'List user guardians' })
+  @ApiResponse({ status: 200, description: 'Guardians returned' })
+  listGuardians(@CurrentUser() user: AuthenticatedUser) {
+    return this.usersService.listGuardians(user.userId);
+  }
+
+  @Post('guardians')
+  @ApiOperation({ summary: 'Add a guardian (max 3)' })
+  @ApiResponse({ status: 201, description: 'Guardian created' })
+  createGuardian(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateGuardianDto,
+  ) {
+    return this.usersService.createGuardian(user.userId, dto);
+  }
+
+  @Delete('guardians/:id')
+  @ApiOperation({ summary: 'Delete a guardian' })
+  @ApiResponse({ status: 200, description: 'Guardian deleted' })
+  deleteGuardian(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.usersService.deleteGuardian(user.userId, id);
+  }
+
+  @Patch('escalation-config')
+  @ApiOperation({ summary: 'Update user escalation ladder configuration' })
+  @ApiResponse({ status: 200, description: 'Escalation configuration updated' })
+  updateEscalationConfig(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: EscalationConfigDto,
+  ) {
+    return this.usersService.updateEscalationConfig(user.userId, dto);
   }
 
   @Get('contacts')

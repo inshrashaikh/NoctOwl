@@ -22,6 +22,8 @@ import {
   RedisService,
   ThrottleIncrementResult,
 } from '../../src/redis/redis.service';
+import { GUARDIAN_ESCALATION_QUEUE } from '../../src/escalation/escalation.processor';
+import { INACTIVITY_QUEUE } from '../../src/tracking/inactivity.processor';
 import {
   VALHALLA_CLIENT,
   ValhallaClient,
@@ -95,6 +97,45 @@ export class InMemoryRedisService {
     }
     this.writeSync(key, value, ttlSeconds);
     return true;
+  }
+
+  async lpush(key: string, ...values: string[]): Promise<number> {
+    const raw = await this.get(key);
+    let list: string[] = [];
+    if (raw) {
+      try {
+        list = JSON.parse(raw);
+      } catch {
+        list = [];
+      }
+    }
+    // Prepend values in order
+    list.unshift(...values);
+    await this.set(key, JSON.stringify(list));
+    return list.length;
+  }
+
+  async lrange(key: string, start: number, stop: number): Promise<string[]> {
+    const raw = await this.get(key);
+    if (!raw) return [];
+    try {
+      const list: string[] = JSON.parse(raw);
+      const end = stop < 0 ? list.length + stop + 1 : stop + 1;
+      return list.slice(start, end);
+    } catch {
+      return [];
+    }
+  }
+
+  async ltrim(key: string, start: number, stop: number): Promise<'OK'> {
+    const raw = await this.get(key);
+    if (!raw) return 'OK';
+    try {
+      const list: string[] = JSON.parse(raw);
+      const end = stop < 0 ? list.length + stop + 1 : stop + 1;
+      await this.set(key, JSON.stringify(list.slice(start, end)));
+    } catch {}
+    return 'OK';
   }
 
   async del(key: string): Promise<number> {
@@ -425,11 +466,19 @@ export async function getTestApp(): Promise<INestApplication> {
       .useValue(smsMock);
 
     if (process.env.USE_REAL_REDIS !== 'true') {
+      const genericQueueMock = {
+        add: jest.fn().mockResolvedValue({ id: `mock-${Date.now()}` }),
+        remove: jest.fn().mockResolvedValue(undefined),
+      };
       builder
         .overrideProvider(RedisService)
         .useValue(redisMock)
         .overrideProvider(getQueueToken(EMERGENCY_NOTIFICATIONS_QUEUE))
-        .useValue(inMemoryQueue);
+        .useValue(inMemoryQueue)
+        .overrideProvider(getQueueToken(GUARDIAN_ESCALATION_QUEUE))
+        .useValue(genericQueueMock)
+        .overrideProvider(getQueueToken(INACTIVITY_QUEUE))
+        .useValue(genericQueueMock);
     }
 
     const moduleRef = await builder.compile();

@@ -2,12 +2,15 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { Trip, TripStatus } from '@prisma/client';
+import { HarshEvent, Trip, TripStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { InactivityService } from '../tracking/inactivity.service';
 import { CreateTripDto } from './dto/create-trip.dto';
 import { UpdateTripDestinationDto } from './dto/update-trip-destination.dto';
+import { RecordHarshEventDto } from './dto/record-harsh-event.dto';
 
 const VALID_TRIP_TRANSITIONS: Record<TripStatus, readonly TripStatus[]> = {
   [TripStatus.PLANNED]: [TripStatus.ACTIVE, TripStatus.CANCELLED],
@@ -18,7 +21,12 @@ const VALID_TRIP_TRANSITIONS: Record<TripStatus, readonly TripStatus[]> = {
 
 @Injectable()
 export class TripsService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(TripsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly inactivityService: InactivityService,
+  ) {}
 
   async createTrip(userId: string, dto: CreateTripDto): Promise<Trip> {
     return this.prisma.trip.create({
@@ -74,7 +82,7 @@ export class TripsService {
     }
 
     const now = new Date();
-    return this.prisma.trip.update({
+    const updated = await this.prisma.trip.update({
       where: { id: tripId },
       data: {
         status: nextStatus,
@@ -88,6 +96,46 @@ export class TripsService {
           : {}),
       },
     });
+
+    if (nextStatus === TripStatus.ACTIVE) {
+      await this.inactivityService.scheduleInactivityCheck(tripId, userId);
+    } else if (
+      nextStatus === TripStatus.COMPLETED ||
+      nextStatus === TripStatus.CANCELLED
+    ) {
+      await this.inactivityService.cancelInactivity(tripId);
+    }
+
+    return updated;
+  }
+
+  async safeCheck(userId: string, tripId: string) {
+    await this.getTrip(userId, tripId);
+    return this.inactivityService.markSafe(tripId, userId);
+  }
+
+  async recordHarshEvent(
+    userId: string,
+    tripId: string,
+    dto: RecordHarshEventDto,
+  ): Promise<HarshEvent> {
+    await this.getTrip(userId, tripId);
+
+    const event = await this.prisma.harshEvent.create({
+      data: {
+        tripId,
+        type: dto.type,
+        lat: dto.lat,
+        lon: dto.lon,
+        timestamp: dto.timestamp ? new Date(dto.timestamp) : new Date(),
+      },
+    });
+
+    this.logger.log(
+      `Recorded harsh event [${dto.type}] for trip=${tripId} at (${dto.lat}, ${dto.lon})`,
+    );
+
+    return event;
   }
 
   async updateDestination(

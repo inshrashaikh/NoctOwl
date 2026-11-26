@@ -15,6 +15,7 @@ import { AuthModule } from './auth/auth.module';
 import { CityRiskModule } from './city-risk/city-risk.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
+import { EscalationModule } from './escalation/escalation.module';
 import { GeofencingModule } from './geofencing/geofencing.module';
 import { HealthController } from './health/health.controller';
 import { MapsModule } from './maps/maps.module';
@@ -73,6 +74,7 @@ import { UsersModule } from './users/users.module';
     RoutingModule,
     AiModule,
     NotificationsModule,
+    EscalationModule,
     GeofencingModule,
     MapsModule,
     SyncModule,

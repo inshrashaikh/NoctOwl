@@ -430,6 +430,39 @@ export class TrackingGateway
     this.server.to(this.tripRoom(tripId)).emit('trip:geofence', payload);
   }
 
+  broadcastDeviation(
+    tripId: string,
+    payload: {
+      distanceMeters: number;
+      thresholdMeters?: number;
+      lat?: number;
+      lon?: number;
+      timestamp?: Date;
+    },
+  ): void {
+    if (!this.server) {
+      return;
+    }
+
+    this.server.to(this.tripRoom(tripId)).emit('trip:deviation', {
+      tripId,
+      distance: payload.distanceMeters,
+      threshold: payload.thresholdMeters ?? 500,
+      ...payload,
+    });
+  }
+
+  broadcastInactivityCheck(
+    tripId: string,
+    payload: { message: string; timestamp: Date },
+  ): void {
+    if (!this.server) {
+      return;
+    }
+
+    this.server.to(this.tripRoom(tripId)).emit('trip:inactivity_check', payload);
+  }
+
   private tripRoom(tripId: string): string {
     return `trip:${tripId}`;
   }

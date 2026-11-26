@@ -1,0 +1,182 @@
+[
+  {
+    "name": "Aurangabad Railway Station South Approach",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [75.3175, 19.8645],
+        [75.319, 19.8658],
+        [75.321, 19.8665]
+      ]
+    },
+    "riskLevel": 4,
+    "nightRisk": true,
+    "accidentCount": 8,
+    "lighting": "poor"
+  },
+  {
+    "name": "Central Bus Stand (CBS) Dark Back-Alley",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [75.326, 19.8805],
+        [75.3275, 19.8815],
+        [75.329, 19.882]
+      ]
+    },
+    "riskLevel": 5,
+    "nightRisk": true,
+    "accidentCount": 12,
+    "lighting": "none"
+  },
+  {
+    "name": "Beed Bypass Unlit Highway Stretch",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [75.335, 19.843],
+        [75.345, 19.846],
+        [75.355, 19.849]
+      ]
+    },
+    "riskLevel": 5,
+    "nightRisk": true,
+    "accidentCount": 24,
+    "lighting": "none"
+  },
+  {
+    "name": "Waluj MIDC Industrial Sector Road",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [75.235, 19.823],
+        [75.242, 19.826],
+        [75.25, 19.829]
+      ]
+    },
+    "riskLevel": 4,
+    "nightRisk": true,
+    "accidentCount": 7,
+    "lighting": "poor"
+  },
+  {
+    "name": "Jalna Road Heavy Transit Corridor",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [75.348, 19.872],
+        [75.355, 19.8735],
+        [75.365, 19.875]
+      ]
+    },
+    "riskLevel": 3,
+    "nightRisk": true,
+    "accidentCount": 15,
+    "lighting": "good"
+  },
+  {
+    "name": "Kranti Chowk Underpass Transition",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [75.3225, 19.8725],
+        [75.3242, 19.8738],
+        [75.326, 19.875]
+      ]
+    },
+    "riskLevel": 3,
+    "nightRisk": false,
+    "accidentCount": 11,
+    "lighting": "good"
+  },
+  {
+    "name": "Paithan Road Outer Bypass Corner",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [75.308, 19.832],
+        [75.312, 19.835],
+        [75.317, 19.839]
+      ]
+    },
+    "riskLevel": 4,
+    "nightRisk": true,
+    "accidentCount": 9,
+    "lighting": "none"
+  },
+  {
+    "name": "Harsul T-Point to Jail Road",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [75.338, 19.918],
+        [75.34, 19.9205],
+        [75.343, 19.923]
+      ]
+    },
+    "riskLevel": 4,
+    "nightRisk": true,
+    "accidentCount": 6,
+    "lighting": "poor"
+  },
+  {
+    "name": "Cantonment Military Border Cut",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [75.302, 19.883],
+        [75.305, 19.885],
+        [75.308, 19.887]
+      ]
+    },
+    "riskLevel": 4,
+    "nightRisk": true,
+    "accidentCount": 3,
+    "lighting": "none"
+  },
+  {
+    "name": "Shahgunj Clock Tower Narrow Pass",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [75.3315, 19.888],
+        [75.333, 19.8895],
+        [75.3345, 19.891]
+      ]
+    },
+    "riskLevel": 3,
+    "nightRisk": false,
+    "accidentCount": 5,
+    "lighting": "poor"
+  },
+  {
+    "name": "CIDCO Bus Stand Rear Road",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [75.369, 19.8795],
+        [75.3712, 19.8808],
+        [75.3735, 19.882]
+      ]
+    },
+    "riskLevel": 4,
+    "nightRisk": true,
+    "accidentCount": 10,
+    "lighting": "poor"
+  },
+  {
+    "name": "Padampura Dark Railway Alley",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [75.313, 19.868],
+        [75.315, 19.87],
+        [75.317, 19.8715]
+      ]
+    },
+    "riskLevel": 5,
+    "nightRisk": true,
+    "accidentCount": 8,
+    "lighting": "none"
+  }
+]

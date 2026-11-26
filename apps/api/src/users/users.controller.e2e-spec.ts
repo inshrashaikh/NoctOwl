@@ -144,5 +144,78 @@ describe('UsersController (e2e)', () => {
         .send({ name: 'Contact 6', phone: uniquePhone(), priority: 1 })
         .expect(400);
     });
+
+    it('updates onboarding with valid profession and rejects invalid profession with 400', async () => {
+      const user = await authenticateTestUser(app);
+
+      await request(app.getHttpServer())
+        .patch('/users/me/onboarding')
+        .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({
+          profession: 'INVALID_PROFESSION',
+          gender: 'FEMALE',
+        })
+        .expect(400);
+
+      const successRes = await request(app.getHttpServer())
+        .patch('/users/me/onboarding')
+        .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({
+          profession: 'WOMEN_SAFETY',
+          gender: 'FEMALE',
+          homeLat: 19.8762,
+          homeLon: 75.3433,
+        })
+        .expect(200);
+
+      expect((successRes.body as any).profession).toBe('WOMEN_SAFETY');
+      expect((successRes.body as any).gender).toBe('FEMALE');
+      expect((successRes.body as any).homeLat).toBe(19.8762);
+
+      // Guardians test using same user to avoid auth rate-limit
+      for (let i = 1; i <= 3; i += 1) {
+        await request(app.getHttpServer())
+          .post('/users/me/guardians')
+          .set('Authorization', `Bearer ${user.accessToken}`)
+          .send({ name: `Guardian ${i}`, phone: uniquePhone(), priority: i })
+          .expect(201);
+      }
+
+      await request(app.getHttpServer())
+        .post('/users/me/guardians')
+        .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({ name: 'Guardian 4', phone: uniquePhone() })
+        .expect(400);
+
+      const listRes = await request(app.getHttpServer())
+        .get('/users/me/guardians')
+        .set('Authorization', `Bearer ${user.accessToken}`)
+        .expect(200);
+
+      expect((listRes.body as any[]).length).toBe(3);
+
+      // Escalation config test using same user
+      const res = await request(app.getHttpServer())
+        .patch('/users/me/escalation-config')
+        .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({
+          push: true,
+          sms: true,
+          call: true,
+          smsDelay: 60,
+          callDelay: 120,
+        })
+        .expect(200);
+
+      expect((res.body as any).escalationConfig).toEqual(
+        expect.objectContaining({
+          push: true,
+          sms: true,
+          call: true,
+          smsDelay: 60,
+          callDelay: 120,
+        }),
+      );
+    });
   });
 });

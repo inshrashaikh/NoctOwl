@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { TripStatus } from '@prisma/client';
 import { GeofencingService } from '../geofencing/geofencing.service';
+import { NotificationService } from '../notifications/notification.service';
 import { RedisService } from '../redis/redis.service';
 import { TrackingService } from '../tracking/tracking.service';
 import { TripsService } from '../trips/trips.service';
@@ -13,12 +14,14 @@ describe('SyncService', () => {
   let trackingService: { ingestLocation: jest.Mock };
   let tripsService: { updateTripStatus: jest.Mock };
   let geofencingService: { checkGeofence: jest.Mock };
+  let notificationService: { triggerEmergency: jest.Mock };
 
   beforeEach(async () => {
     redis = { get: jest.fn(), set: jest.fn() };
     trackingService = { ingestLocation: jest.fn() };
     tripsService = { updateTripStatus: jest.fn() };
     geofencingService = { checkGeofence: jest.fn() };
+    notificationService = { triggerEmergency: jest.fn() };
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -27,6 +30,7 @@ describe('SyncService', () => {
         { provide: TrackingService, useValue: trackingService },
         { provide: TripsService, useValue: tripsService },
         { provide: GeofencingService, useValue: geofencingService },
+        { provide: NotificationService, useValue: notificationService },
       ],
     }).compile();
 
@@ -128,5 +132,33 @@ describe('SyncService', () => {
     expect(res.skipped).toBe(0);
     expect(res.errors).toHaveLength(1);
     expect(res.errors[0].clientId).toBe('bad-1');
+  });
+
+  it('processes EMERGENCY sync action and triggers emergency notification', async () => {
+    redis.get.mockResolvedValue(null);
+    const tripId = '00000000-0000-4000-8000-000000000001';
+    notificationService.triggerEmergency.mockResolvedValue({
+      notificationId: 'notif-1',
+      status: 'PENDING',
+    });
+
+    const res = await service.processBatch('user-1', {
+      actions: [
+        {
+          clientId: 'emer-1',
+          type: SyncActionType.EMERGENCY,
+          payload: { tripId, metadata: { source: 'mobile_sos_offline' } },
+          occurredAt: new Date().toISOString(),
+        },
+      ],
+    });
+
+    expect(res).toEqual({ processed: 1, skipped: 0, errors: [] });
+    expect(notificationService.triggerEmergency).toHaveBeenCalledWith('user-1', {
+      tripId,
+      clientId: 'emer-1',
+      metadata: { source: 'mobile_sos_offline' },
+    });
+    expect(redis.set).toHaveBeenCalledTimes(1);
   });
 });

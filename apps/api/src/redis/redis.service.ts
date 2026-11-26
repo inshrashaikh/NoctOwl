@@ -223,6 +223,18 @@ export class RedisService implements OnModuleDestroy {
     return result === 'OK';
   }
 
+  async lpush(key: string, ...values: string[]): Promise<number> {
+    return this.client.lpush(key, ...values);
+  }
+
+  async lrange(key: string, start: number, stop: number): Promise<string[]> {
+    return this.client.lrange(key, start, stop);
+  }
+
+  async ltrim(key: string, start: number, stop: number): Promise<'OK'> {
+    return this.client.ltrim(key, start, stop);
+  }
+
   async del(key: string): Promise<number> {
     return this.client.del(key);
   }

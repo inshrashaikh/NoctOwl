@@ -4,7 +4,9 @@ import { getDatabase } from './migrations';
 export type OfflineActionType =
   | 'LOCATION'
   | 'TRIP_STATUS'
-  | 'GEOFENCE_CHECK';
+  | 'GEOFENCE_CHECK'
+  | 'EMERGENCY'
+  | 'HARSH_EVENT';
 
 export interface OfflineQueueItem {
   id: string;

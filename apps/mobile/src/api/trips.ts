@@ -130,6 +130,56 @@ export async function getTripEta(tripId: string): Promise<TripEtaResponse> {
   }
 }
 
+export interface RouteLeg {
+  summary: { length: number; time: number };
+  shape: string;
+}
+
+export interface RouteDetail {
+  tripId: string;
+  distanceKm: number;
+  etaMinutes: number;
+  routeSummary: { length: number; time: number };
+  legs: RouteLeg[];
+  cached: boolean;
+  recommended?: boolean;
+}
+
+export interface SafeRouteResponse {
+  tripId: string;
+  recommended: RouteDetail;
+  shortest: RouteDetail;
+  riskScore: number;
+  riskFactors: string[];
+  blackSpotsOnRoute?: number;
+  fallback?: boolean;
+  reason?: string;
+}
+
+export interface GeocodeResult {
+  display_name: string;
+  lat: string;
+  lon: string;
+}
+
+export async function calculateSafeRoute(
+  tripId: string,
+  destination?: { endLat: number; endLon: number },
+): Promise<SafeRouteResponse> {
+  try {
+    const res = destination
+      ? await apiClient.post<SafeRouteResponse>(
+          `/trips/${tripId}/safe-route`,
+          destination,
+        )
+      : await apiClient.post<SafeRouteResponse>(`/trips/${tripId}/safe-route`);
+    return res.data;
+  } catch (error: unknown) {
+    console.error('calculateSafeRoute failed:', error);
+    throw error;
+  }
+}
+
 export async function updateTripDestination(
   tripId: string,
   endLat: number,
@@ -160,4 +210,59 @@ export async function acknowledgeEmergencyNotification(
     `/emergency/${notificationId}/acknowledge`,
   );
   return res.data;
+}
+
+export async function safeCheck(
+  tripId: string,
+): Promise<{ status: string; message: string }> {
+  try {
+    const res = await apiClient.post<{ status: string; message: string }>(
+      `/trips/${tripId}/safe-check`,
+    );
+    return res.data;
+  } catch (error: unknown) {
+    console.error('safeCheck failed:', error);
+    throw error;
+  }
+}
+
+export async function recordHarshEvent(
+  tripId: string,
+  event: {
+    type: 'HARSH_BRAKE' | 'HARSH_ACCEL' | 'HARSH_CORNER';
+    lat: number;
+    lon: number;
+    timestamp?: string;
+  },
+): Promise<{ id: string }> {
+  try {
+    const res = await apiClient.post<{ id: string }>(
+      `/trips/${tripId}/harsh-events`,
+      event,
+    );
+    return res.data;
+  } catch (error: unknown) {
+    console.error('recordHarshEvent failed:', error);
+    throw error;
+  }
+}
+
+export async function geocodeAddress(query: string): Promise<GeocodeResult[]> {
+  try {
+    const encoded = encodeURIComponent(query);
+    const url = `https://nominatim.openstreetmap.org/search?q=${encoded}&format=json&limit=5`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'NoctOwl-Mobile/1.0',
+      },
+    });
+    if (!res.ok) {
+      return [];
+    }
+    const data = (await res.json()) as GeocodeResult[];
+    return data;
+  } catch (error: unknown) {
+    console.warn('geocodeAddress failed:', error);
+    return [];
+  }
 }

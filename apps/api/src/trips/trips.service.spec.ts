@@ -4,8 +4,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { TripStatus } from '@prisma/client';
+import { HarshEventType, TripStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { InactivityService } from '../tracking/inactivity.service';
 import { TripsService } from './trips.service';
 
 describe('TripsService', () => {
@@ -17,6 +18,14 @@ describe('TripsService', () => {
       findMany: jest.Mock;
       update: jest.Mock;
     };
+    harshEvent: {
+      create: jest.Mock;
+    };
+  };
+  let inactivityService: {
+    scheduleInactivityCheck: jest.Mock;
+    cancelInactivity: jest.Mock;
+    markSafe: jest.Mock;
   };
 
   beforeEach(async () => {
@@ -27,10 +36,22 @@ describe('TripsService', () => {
         findMany: jest.fn(),
         update: jest.fn(),
       },
+      harshEvent: {
+        create: jest.fn(),
+      },
+    };
+    inactivityService = {
+      scheduleInactivityCheck: jest.fn(),
+      cancelInactivity: jest.fn(),
+      markSafe: jest.fn(),
     };
 
     const moduleRef = await Test.createTestingModule({
-      providers: [TripsService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        TripsService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: InactivityService, useValue: inactivityService },
+      ],
     }).compile();
 
     service = moduleRef.get(TripsService);
@@ -290,6 +311,73 @@ describe('TripsService', () => {
         }),
       ).rejects.toThrow(ForbiddenException);
       expect(prisma.trip.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('recordHarshEvent', () => {
+    it('creates a harsh event when trip belongs to the user', async () => {
+      prisma.trip.findUnique.mockResolvedValue({
+        id: 'trip-1',
+        userId: 'user-1',
+        status: TripStatus.ACTIVE,
+      });
+
+      const mockEvent = {
+        id: 'he-1',
+        tripId: 'trip-1',
+        type: HarshEventType.HARSH_BRAKE,
+        lat: 19.876,
+        lon: 75.343,
+        timestamp: new Date('2026-11-25T20:00:00.000Z'),
+        createdAt: new Date(),
+      };
+      prisma.harshEvent.create.mockResolvedValue(mockEvent);
+
+      const result = await service.recordHarshEvent('user-1', 'trip-1', {
+        type: HarshEventType.HARSH_BRAKE,
+        lat: 19.876,
+        lon: 75.343,
+        timestamp: '2026-11-25T20:00:00.000Z',
+      });
+
+      expect(result).toEqual(mockEvent);
+      expect(prisma.harshEvent.create).toHaveBeenCalledWith({
+        data: {
+          tripId: 'trip-1',
+          type: HarshEventType.HARSH_BRAKE,
+          lat: 19.876,
+          lon: 75.343,
+          timestamp: new Date('2026-11-25T20:00:00.000Z'),
+        },
+      });
+    });
+
+    it('throws ForbiddenException when recording harsh event for another user trip', async () => {
+      prisma.trip.findUnique.mockResolvedValue({
+        id: 'trip-1',
+        userId: 'other-user',
+      });
+
+      await expect(
+        service.recordHarshEvent('user-1', 'trip-1', {
+          type: HarshEventType.HARSH_CORNER,
+          lat: 19.87,
+          lon: 75.34,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prisma.harshEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFoundException when recording harsh event for non-existent trip', async () => {
+      prisma.trip.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.recordHarshEvent('user-1', 'non-existent-trip', {
+          type: HarshEventType.HARSH_ACCEL,
+          lat: 19.87,
+          lon: 75.34,
+        }),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

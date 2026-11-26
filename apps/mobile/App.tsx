@@ -5,8 +5,10 @@ import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { socketClient } from './src/realtime/socketClient';
 import { ContactsScreen } from './src/screens/ContactsScreen';
+import { GuardiansScreen } from './src/screens/GuardiansScreen';
 import { LiveMapScreen } from './src/screens/LiveMapScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { SafetyBotScreen } from './src/screens/SafetyBotScreen';
 import { TripDetailScreen } from './src/screens/TripDetailScreen';
 import { TripListScreen } from './src/screens/TripListScreen';
@@ -15,10 +17,12 @@ import { startSyncScheduler } from './src/sync/syncScheduler';
 
 export type RootStackParamList = {
   Login: undefined;
+  Onboarding: undefined;
   TripList: undefined;
   TripDetail: { tripId: string };
   LiveMap: { tripId: string };
   Contacts: undefined;
+  Guardians: undefined;
   SafetyBot: { tripId?: string } | undefined;
 };
 
@@ -73,6 +77,16 @@ export default function App(): React.JSX.Element {
               name="TripList"
               component={TripListScreen}
               options={{ title: 'NoctOwl Trips' }}
+            />
+            <Stack.Screen
+              name="Onboarding"
+              component={OnboardingScreen}
+              options={{ title: 'Safety Profile Setup' }}
+            />
+            <Stack.Screen
+              name="Guardians"
+              component={GuardiansScreen}
+              options={{ title: 'Guardians & Escalation' }}
             />
             <Stack.Screen
               name="TripDetail"

@@ -7,6 +7,7 @@ import {
 import { Test } from '@nestjs/testing';
 import { DeliveryStatus, NotificationType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
 import {
   EMERGENCY_NOTIFICATIONS_QUEUE,
   NotificationService,
@@ -25,6 +26,7 @@ describe('NotificationService', () => {
     };
   };
   let queue: { add: jest.Mock };
+  let redis: { get: jest.Mock; set: jest.Mock };
 
   beforeEach(async () => {
     prisma = {
@@ -38,6 +40,7 @@ describe('NotificationService', () => {
       },
     };
     queue = { add: jest.fn().mockResolvedValue({ id: 'job-1' }) };
+    redis = { get: jest.fn().mockResolvedValue(null), set: jest.fn() };
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -47,6 +50,7 @@ describe('NotificationService', () => {
           provide: getQueueToken(EMERGENCY_NOTIFICATIONS_QUEUE),
           useValue: queue,
         },
+        { provide: RedisService, useValue: redis },
       ],
     }).compile();
 
@@ -114,6 +118,41 @@ describe('NotificationService', () => {
         notificationId: 'notif-1',
         status: DeliveryStatus.PENDING,
       });
+    });
+
+    it('returns deduplicated notification when clientId is already cached in Redis', async () => {
+      redis.get.mockResolvedValueOnce('notif-cached-1');
+
+      const result = await service.triggerEmergency('user-1', {
+        clientId: 'client-offline-sos-1',
+      });
+
+      expect(result).toEqual({
+        notificationId: 'notif-cached-1',
+        status: DeliveryStatus.PENDING,
+      });
+      expect(prisma.notification.create).not.toHaveBeenCalled();
+      expect(queue.add).not.toHaveBeenCalled();
+    });
+
+    it('caches notificationId in Redis when clientId is provided', async () => {
+      prisma.notification.create.mockResolvedValue({
+        id: 'notif-new-1',
+        userId: 'user-1',
+        type: NotificationType.EMERGENCY,
+        status: DeliveryStatus.PENDING,
+      });
+
+      const result = await service.triggerEmergency('user-1', {
+        clientId: 'client-offline-sos-2',
+      });
+
+      expect(result.notificationId).toBe('notif-new-1');
+      expect(redis.set).toHaveBeenCalledWith(
+        'emergency:dedupe:user-1:client-offline-sos-2',
+        'notif-new-1',
+        expect.any(Number),
+      );
     });
   });
 

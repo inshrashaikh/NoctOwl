@@ -23,6 +23,14 @@ describe('UsersService', () => {
       update: jest.Mock;
       delete: jest.Mock;
     };
+    guardianContact: {
+      count: jest.Mock;
+      create: jest.Mock;
+      findMany: jest.Mock;
+      findUnique: jest.Mock;
+      update: jest.Mock;
+      delete: jest.Mock;
+    };
   };
 
   beforeEach(async () => {
@@ -32,6 +40,14 @@ describe('UsersService', () => {
         update: jest.fn(),
       },
       emergencyContact: {
+        count: jest.fn(),
+        create: jest.fn(),
+        findMany: jest.fn(),
+        findUnique: jest.fn(),
+        update: jest.fn(),
+        delete: jest.fn(),
+      },
+      guardianContact: {
         count: jest.fn(),
         create: jest.fn(),
         findMany: jest.fn(),
@@ -273,6 +289,159 @@ describe('UsersService', () => {
 
       const result = await service.deleteContact('user-1', 'c1');
       expect(result).toEqual({ id: 'c1' });
+    });
+  });
+
+  describe('updateOnboarding', () => {
+    it('updates profession, gender, and home location', async () => {
+      prisma.user.findUnique.mockResolvedValue({ id: 'user-1' });
+      prisma.user.update.mockResolvedValue({
+        id: 'user-1',
+        profession: 'WOMEN_SAFETY',
+        gender: 'FEMALE',
+        homeLat: 19.8762,
+        homeLon: 75.3433,
+      });
+
+      const res = await service.updateOnboarding('user-1', {
+        profession: 'WOMEN_SAFETY' as any,
+        gender: 'FEMALE' as any,
+        homeLat: 19.8762,
+        homeLon: 75.3433,
+      });
+
+      expect(res.profession).toBe('WOMEN_SAFETY');
+      expect(prisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'user-1' },
+          data: expect.objectContaining({
+            profession: 'WOMEN_SAFETY',
+            gender: 'FEMALE',
+            homeLat: 19.8762,
+            homeLon: 75.3433,
+          }),
+        }),
+      );
+    });
+  });
+
+  describe('Guardians', () => {
+    it('creates a guardian when under limit of 3', async () => {
+      prisma.guardianContact.count.mockResolvedValue(1);
+      prisma.guardianContact.findUnique.mockResolvedValue(null);
+      prisma.guardianContact.create.mockResolvedValue({
+        id: 'g-1',
+        name: 'Papa',
+        phone: '+919876543210',
+        priority: 2,
+      });
+
+      const res = await service.createGuardian('user-1', {
+        name: 'Papa',
+        phone: '+919876543210',
+      });
+
+      expect(res.id).toBe('g-1');
+      expect(prisma.guardianContact.create).toHaveBeenCalled();
+    });
+
+    it('rejects adding more than 3 guardians', async () => {
+      prisma.guardianContact.count.mockResolvedValue(3);
+
+      await expect(
+        service.createGuardian('user-1', {
+          name: 'Fourth',
+          phone: '+919876543210',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('rejects adding duplicate guardian phone for user', async () => {
+      prisma.guardianContact.count.mockResolvedValue(1);
+      prisma.guardianContact.findUnique.mockResolvedValue({ id: 'existing' });
+
+      await expect(
+        service.createGuardian('user-1', {
+          name: 'Duplicate',
+          phone: '+919876543210',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('lists guardians ordered by priority', async () => {
+      prisma.guardianContact.findMany.mockResolvedValue([
+        { id: 'g-1', priority: 1 },
+      ]);
+
+      const res = await service.listGuardians('user-1');
+      expect(res).toHaveLength(1);
+      expect(prisma.guardianContact.findMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+        orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
+      });
+    });
+
+    it('deletes guardian owned by user', async () => {
+      prisma.guardianContact.findUnique.mockResolvedValue({
+        id: 'g-1',
+        userId: 'user-1',
+      });
+      prisma.guardianContact.delete.mockResolvedValue({ id: 'g-1' });
+
+      const res = await service.deleteGuardian('user-1', 'g-1');
+      expect(res).toEqual({ id: 'g-1' });
+    });
+
+    it('throws ForbiddenException when deleting another user guardian', async () => {
+      prisma.guardianContact.findUnique.mockResolvedValue({
+        id: 'g-1',
+        userId: 'other',
+      });
+
+      await expect(service.deleteGuardian('user-1', 'g-1')).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+  });
+
+  describe('updateEscalationConfig', () => {
+    it('updates escalation configuration', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        escalationConfig: { push: true, sms: false, call: false },
+      });
+      prisma.user.update.mockResolvedValue({
+        id: 'user-1',
+        escalationConfig: {
+          push: true,
+          sms: true,
+          call: true,
+          smsDelay: 60,
+          callDelay: 180,
+        },
+      });
+
+      const res = await service.updateEscalationConfig('user-1', {
+        sms: true,
+        call: true,
+        smsDelay: 60,
+        callDelay: 180,
+      });
+
+      expect(prisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'user-1' },
+          data: {
+            escalationConfig: {
+              push: true,
+              sms: true,
+              call: true,
+              smsDelay: 60,
+              callDelay: 180,
+            },
+          },
+        }),
+      );
     });
   });
 });

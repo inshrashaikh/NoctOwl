@@ -77,3 +77,10 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml config
 - **Runbooks**:
   - [Backup & Restore Runbook](docs/runbooks/backup-restore.md)
   - [Incident Response Runbook](docs/runbooks/incident-response.md)
+
+## Emergency Escalation & Twilio Webhook (M20)
+
+NoctOwl executes a multi-stage guardian escalation ladder (Push → delayed SMS → delayed Voice Call) during emergencies (SOS, 3x route deviations, or unacknowledged inactivity).
+
+- **Twilio Configuration**: Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_PHONE_NUMBER`. If unconfigured, escalation attempts degrade gracefully and are marked as `FAILED` with reason `"Twilio not configured"`.
+- **Delivery Confirmation (StatusCallback)**: `TWILIO_STATUS_CALLBACK_URL` must be configured in environment variables to enable asynchronous delivery receipts from Twilio. Without this callback URL, outbound SMS and Voice calls will only be tracked as `SENT` rather than `DELIVERED`.

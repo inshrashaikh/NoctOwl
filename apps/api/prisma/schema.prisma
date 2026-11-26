@@ -7,21 +7,28 @@ datasource db {
 }
 
 model User {
-  id            String             @id @default(uuid())
-  phone         String             @unique
-  name          String?
-  email         String?            @unique
-  passwordHash  String?
-  role          Role               @default(USER)
-  active        Boolean            @default(true)
-  tokenVersion  Int                @default(0)
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  profile       Profile?
-  contacts      EmergencyContact[]
-  trips         Trip[]
-  notifications Notification[]
-  safeZones     SafeZone[]
+  id               String             @id @default(uuid())
+  phone            String             @unique
+  name             String?
+  email            String?            @unique
+  passwordHash     String?
+  role             Role               @default(USER)
+  active           Boolean            @default(true)
+  tokenVersion     Int                @default(0)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  profile          Profile?
+  contacts         EmergencyContact[]
+  trips            Trip[]
+  notifications    Notification[]
+  safeZones        SafeZone[]
+  profession       Profession?
+  gender           Gender?
+  homeLat          Float?
+  homeLon          Float?
+  escalationConfig Json?
+  guardians        GuardianContact[]
+  escalationEvents EscalationEvent[]
 }
 
 model Profile {
@@ -68,6 +75,7 @@ model Trip {
   notifications   Notification[]
   riskAssessments RiskAssessment[]
   geofenceEvents  GeofenceEvent[]
+  harshEvents     HarshEvent[]
 }
 
 model TripLocation {
@@ -118,6 +126,7 @@ enum DeliveryStatus {
   DELIVERED
   FAILED
   ACKNOWLEDGED
+  SKIPPED
 }
 
 model Notification {
@@ -331,4 +340,90 @@ model RiskZoneScore {
   @@index([riskZoneId, isCurrent, category, timeBucket, dayType])
   @@index([sourceId, effectiveFrom])
   @@index([ingestionRunId])
+}
+
+enum Profession {
+  DELIVERY
+  NURSE
+  WOMEN_SAFETY
+  STUDENT
+  GENERAL
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum EscalationTrigger {
+  SOS
+  ROUTE_DEVIATION
+  INACTIVITY
+  GEOFENCE_EXIT
+}
+
+enum EscalationTarget {
+  PUSH
+  SMS
+  CALL
+}
+
+model GuardianContact {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  phone     String
+  relation  String?
+  priority  Int      @default(1)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, phone])
+}
+
+model EscalationEvent {
+  id          String            @id @default(uuid())
+  userId      String
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tripId      String?
+  triggerType EscalationTrigger
+  targetType  EscalationTarget
+  targetPhone String?
+  status      DeliveryStatus    @default(PENDING)
+  externalId  String?
+  errorCode   String?
+  createdAt   DateTime          @default(now())
+  deliveredAt DateTime?
+}
+
+model AurangabadRiskSegment {
+  id            String   @id @default(uuid())
+  name          String
+  geometry      Json
+  riskLevel     Int
+  nightRisk     Boolean  @default(false)
+  accidentCount Int      @default(0)
+  lighting      String?
+  createdAt     DateTime @default(now())
+}
+
+enum HarshEventType {
+  HARSH_BRAKE
+  HARSH_ACCEL
+  HARSH_CORNER
+}
+
+model HarshEvent {
+  id        String         @id @default(uuid())
+  tripId    String
+  trip      Trip           @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  type      HarshEventType
+  lat       Float
+  lon       Float
+  timestamp DateTime
+  createdAt DateTime       @default(now())
+
+  @@index([tripId, timestamp])
 }

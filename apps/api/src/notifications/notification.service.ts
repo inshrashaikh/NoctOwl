@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   DeliveryStatus,
@@ -15,6 +16,7 @@ import {
 import { Queue } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import { ListNotificationsQueryDto } from './dto/list-notifications-query.dto';
+import { RedisService } from '../redis/redis.service';
 import { TriggerEmergencyDto } from './dto/trigger-emergency.dto';
 
 export const EMERGENCY_NOTIFICATIONS_QUEUE = 'emergency-notifications';
@@ -52,12 +54,24 @@ export class NotificationService {
     private readonly prisma: PrismaService,
     @InjectQueue(EMERGENCY_NOTIFICATIONS_QUEUE)
     private readonly notificationQueue: Queue<EmergencyJobData>,
+    @Optional() private readonly redis?: RedisService,
   ) {}
 
   async triggerEmergency(
     userId: string,
     dto: TriggerEmergencyDto,
   ): Promise<TriggerEmergencyResult> {
+    if (dto.clientId && this.redis) {
+      const dedupeKey = `emergency:dedupe:${userId}:${dto.clientId}`;
+      const existingNotificationId = await this.redis.get(dedupeKey);
+      if (existingNotificationId) {
+        return {
+          notificationId: existingNotificationId,
+          status: DeliveryStatus.PENDING,
+        };
+      }
+    }
+
     if (dto.tripId) {
       const trip = await this.prisma.trip.findUnique({
         where: { id: dto.tripId },
@@ -73,7 +87,7 @@ export class NotificationService {
       }
     }
 
-    return this.createAndQueueNotification({
+    const result = await this.createAndQueueNotification({
       userId,
       tripId: dto.tripId,
       type: NotificationType.EMERGENCY,
@@ -83,6 +97,13 @@ export class NotificationService {
         'An emergency alert has been triggered by your NoctOwl contact.',
       metadata: dto.metadata,
     });
+
+    if (dto.clientId && this.redis) {
+      const dedupeKey = `emergency:dedupe:${userId}:${dto.clientId}`;
+      await this.redis.set(dedupeKey, result.notificationId, 7 * 24 * 60 * 60);
+    }
+
+    return result;
   }
 
   async enqueueGeofenceAlert(
@@ -100,6 +121,24 @@ export class NotificationService {
       title: 'Safe Zone Exit Alert',
       body: `User exited safe zone "${zoneName}".`,
       metadata: { zoneId, zoneName, lat, lon, eventType: 'EXIT' },
+    });
+  }
+
+  async sendSystemAlert(
+    userId: string,
+    tripId: string | null,
+    type: NotificationType,
+    title: string,
+    body: string,
+    metadata?: Prisma.InputJsonValue,
+  ): Promise<TriggerEmergencyResult> {
+    return this.createAndQueueNotification({
+      userId,
+      tripId: tripId ?? undefined,
+      type,
+      title,
+      body,
+      metadata,
     });
   }
 
