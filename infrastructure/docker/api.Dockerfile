@@ -2,21 +2,21 @@
 # NoctOwl Core API (NestJS 11 + Prisma 7) — Multi-Stage Dockerfile
 
 # Stage 1: Install dependencies
-FROM node:20-alpine AS deps
+FROM node:25-alpine AS deps
 WORKDIR /app
 RUN apk add --no-cache python3 make g++
 COPY apps/api/package*.json ./
 RUN npm ci
 
 # Stage 2: Generate Prisma client & build NestJS application
-FROM node:20-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY apps/api/ .
 RUN npx prisma generate && npm run build && npm prune --omit=dev
 
 # Stage 3: Minimal non-root production runtime
-FROM node:20-alpine AS production
+FROM node:25-alpine AS production
 WORKDIR /app
 
 ENV NODE_ENV=production \
