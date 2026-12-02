@@ -2,7 +2,7 @@
 # NoctOwl AI Service (Python FastAPI) — M0 Multi-Stage Dockerfile Template
 
 # Stage 1: Build virtual environment and wheels
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -16,7 +16,7 @@ COPY apps/ai-service/requirements.txt ./
 RUN pip install --upgrade pip && pip install -r requirements.txt
 
 # Stage 2: Minimal non-root production runtime
-FROM python:3.12-slim AS runner
+FROM python:3.15-slim AS runner
 WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
