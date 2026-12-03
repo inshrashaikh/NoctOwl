@@ -30,10 +30,7 @@ describe('TripsService', () => {
     };
 
     const moduleRef = await Test.createTestingModule({
-      providers: [
-        TripsService,
-        { provide: PrismaService, useValue: prisma },
-      ],
+      providers: [TripsService, { provide: PrismaService, useValue: prisma }],
     }).compile();
 
     service = moduleRef.get(TripsService);
@@ -68,7 +65,10 @@ describe('TripsService', () => {
     });
 
     it('converts optional startTime and endTime ISO strings to Date instances', async () => {
-      prisma.trip.create.mockResolvedValue({ id: 'trip-2', status: TripStatus.PLANNED });
+      prisma.trip.create.mockResolvedValue({
+        id: 'trip-2',
+        status: TripStatus.PLANNED,
+      });
 
       await service.createTrip('user-1', {
         startTime: '2026-11-24T20:00:00.000Z',
@@ -105,7 +105,11 @@ describe('TripsService', () => {
     });
 
     it('returns the trip when owned by user', async () => {
-      const trip = { id: 'trip-1', userId: 'user-1', status: TripStatus.PLANNED };
+      const trip = {
+        id: 'trip-1',
+        userId: 'user-1',
+        status: TripStatus.PLANNED,
+      };
       prisma.trip.findUnique.mockResolvedValue(trip);
 
       await expect(service.getTrip('user-1', 'trip-1')).resolves.toEqual(trip);
@@ -221,6 +225,71 @@ describe('TripsService', () => {
       await expect(
         service.updateTripStatus('user-1', 'trip-1', TripStatus.ACTIVE),
       ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('updateDestination', () => {
+    it.each([TripStatus.PLANNED, TripStatus.ACTIVE])(
+      'updates end coordinates for a %s trip',
+      async (status) => {
+        prisma.trip.findUnique.mockResolvedValue({
+          id: 'trip-1',
+          userId: 'user-1',
+          status,
+        });
+        prisma.trip.update.mockResolvedValue({
+          id: 'trip-1',
+          status,
+          endLat: 17.385,
+          endLon: 78.4867,
+        });
+
+        const result = await service.updateDestination('user-1', 'trip-1', {
+          endLat: 17.385,
+          endLon: 78.4867,
+        });
+
+        expect(result.endLat).toBe(17.385);
+        expect(prisma.trip.update).toHaveBeenCalledWith({
+          where: { id: 'trip-1' },
+          data: { endLat: 17.385, endLon: 78.4867 },
+        });
+      },
+    );
+
+    it.each([TripStatus.COMPLETED, TripStatus.CANCELLED])(
+      'rejects destination updates for a %s trip',
+      async (status) => {
+        prisma.trip.findUnique.mockResolvedValue({
+          id: 'trip-1',
+          userId: 'user-1',
+          status,
+        });
+
+        await expect(
+          service.updateDestination('user-1', 'trip-1', {
+            endLat: 17.385,
+            endLon: 78.4867,
+          }),
+        ).rejects.toThrow(BadRequestException);
+        expect(prisma.trip.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects destination updates for another user trip', async () => {
+      prisma.trip.findUnique.mockResolvedValue({
+        id: 'trip-1',
+        userId: 'user-other',
+        status: TripStatus.PLANNED,
+      });
+
+      await expect(
+        service.updateDestination('user-1', 'trip-1', {
+          endLat: 17.385,
+          endLon: 78.4867,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prisma.trip.update).not.toHaveBeenCalled();
     });
   });
 });

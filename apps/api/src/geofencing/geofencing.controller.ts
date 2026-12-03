@@ -52,6 +52,16 @@ export class GeofencingController {
     return this.geofencingService.listSafeZones(user.userId);
   }
 
+  @Get('safe-zones/:id')
+  @ApiOperation({ summary: 'Get a specific safe zone by ID' })
+  @ApiResponse({ status: 200, description: 'Safe zone returned' })
+  getSafeZone(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<SafeZone> {
+    return this.geofencingService.getSafeZone(user.userId, id);
+  }
+
   @Patch('safe-zones/:id')
   @ApiOperation({ summary: 'Update a safe zone' })
   @ApiResponse({ status: 200, description: 'Safe zone updated' })

@@ -160,8 +160,24 @@ describe('GeofencingService', () => {
         (await service.updateSafeZone('user-1', 'zone-1', { name: 'Office' }))
           .name,
       ).toBe('Office');
+      expect((await service.getSafeZone('user-1', 'zone-1')).id).toBe(
+        'zone-1',
+      );
       expect((await service.deleteSafeZone('user-1', 'zone-1')).id).toBe(
         'zone-1',
+      );
+
+      prisma.safeZone.findUnique.mockResolvedValueOnce(null);
+      await expect(service.getSafeZone('user-1', 'missing')).rejects.toThrow(
+        NotFoundException,
+      );
+
+      prisma.safeZone.findUnique.mockResolvedValueOnce({
+        id: 'zone-2',
+        userId: 'other-user',
+      });
+      await expect(service.getSafeZone('user-1', 'zone-2')).rejects.toThrow(
+        ForbiddenException,
       );
     });
   });

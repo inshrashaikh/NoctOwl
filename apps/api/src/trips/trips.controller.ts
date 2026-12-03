@@ -20,6 +20,7 @@ import {
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { CreateTripDto } from './dto/create-trip.dto';
+import { UpdateTripDestinationDto } from './dto/update-trip-destination.dto';
 import { UpdateTripStatusDto } from './dto/update-trip-status.dto';
 import { TripsService } from './trips.service';
 
@@ -59,7 +60,9 @@ export class TripsController {
   }
 
   @Patch(':id/status')
-  @ApiOperation({ summary: 'Transition trip status (PLANNED/ACTIVE/COMPLETED/CANCELLED)' })
+  @ApiOperation({
+    summary: 'Transition trip status (PLANNED/ACTIVE/COMPLETED/CANCELLED)',
+  })
   @ApiResponse({ status: 200, description: 'Trip status updated' })
   updateTripStatus(
     @CurrentUser() user: AuthenticatedUser,
@@ -67,5 +70,22 @@ export class TripsController {
     @Body() dto: UpdateTripStatusDto,
   ) {
     return this.tripsService.updateTripStatus(user.userId, id, dto.status);
+  }
+
+  @Patch(':id/destination')
+  @ApiOperation({ summary: 'Update the destination coordinates of a trip' })
+  @ApiResponse({ status: 200, description: 'Trip destination updated' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid coordinates or terminal trip status',
+  })
+  @ApiResponse({ status: 403, description: 'Trip belongs to another user' })
+  @ApiResponse({ status: 404, description: 'Trip not found' })
+  updateDestination(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateTripDestinationDto,
+  ) {
+    return this.tripsService.updateDestination(user.userId, id, dto);
   }
 }

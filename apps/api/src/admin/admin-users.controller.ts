@@ -72,4 +72,15 @@ export class AdminUsersController {
   ) {
     return this.adminUsersService.deactivateUser(admin.userId, id);
   }
+
+  @Patch(':id/activate')
+  @ApiOperation({ summary: 'Reactivate a deactivated user account (Admin)' })
+  @ApiResponse({ status: 200, description: 'User activated' })
+  @ApiResponse({ status: 403, description: 'Admin role required' })
+  activateUser(
+    @CurrentUser() admin: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.adminUsersService.activateUser(admin.userId, id);
+  }
 }

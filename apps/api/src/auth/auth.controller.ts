@@ -44,9 +44,9 @@ export class AuthController {
   @ApiOperation({ summary: 'Verify OTP and issue JWT access/refresh tokens' })
   @ApiResponse({ status: 200, description: 'Authenticated token pair' })
   @ApiResponse({ status: 401, description: 'Invalid, expired, or deactivated' })
-  @ApiResponse({ status: 429, description: 'Rate limit exceeded' })
+  @ApiResponse({ status: 429, description: 'Rate limit or lockout exceeded' })
   verifyOtp(@Body() dto: VerifyOtpDto) {
-    return this.authService.verifyOtp(dto.phone, dto.otp);
+    return this.authService.verifyOtp(dto.phone, dto.otp, dto.requestId);
   }
 
   @Post('refresh')

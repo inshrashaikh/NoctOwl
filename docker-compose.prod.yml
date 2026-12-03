@@ -14,6 +14,8 @@ services:
 
   redis:
     restart: always
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set and non-empty in production}
     deploy:
       resources:
         limits:
@@ -39,6 +41,7 @@ services:
     restart: always
     environment:
       NODE_ENV: production
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set and non-empty in production}
     deploy:
       resources:
         limits:

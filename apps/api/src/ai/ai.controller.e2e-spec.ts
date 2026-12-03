@@ -90,5 +90,20 @@ describe('AiController (e2e)', () => {
     expect(Array.isArray(assessRes.body.factors)).toBe(true);
     expect(assessRes.body.factors.length).toBe(4);
     expect(assessRes.body.assessedAt).toBeTruthy();
+
+    const listRes = await request(app.getHttpServer())
+      .get(`/trips/${tripId}/risk-assessments`)
+      .set('Authorization', `Bearer ${user.accessToken}`)
+      .expect(200);
+
+    expect(Array.isArray(listRes.body)).toBe(true);
+    expect(listRes.body).toHaveLength(1);
+    expect(listRes.body[0].riskScore).toBe(0.65);
+
+    const other = await authenticateTestUser(app);
+    await request(app.getHttpServer())
+      .get(`/trips/${tripId}/risk-assessments`)
+      .set('Authorization', `Bearer ${other.accessToken}`)
+      .expect(403);
   });
 });

@@ -69,7 +69,7 @@ jobs:
           npm ci
           npx prisma migrate deploy
           psql "postgresql://postgres:test@localhost:5432/noctowl_test" -c "INSERT INTO \"User\" (id, phone, role, active, \"createdAt\", \"updatedAt\") VALUES ('00000000-0000-0000-0000-000000000001', '+15550000001', 'ADMIN', true, NOW(), NOW());"
-          psql "postgresql://postgres:test@localhost:5432/noctowl_test" -c "INSERT INTO \"Trip\" (id, \"userId\", \"originLat\", \"originLng\", \"destLat\", \"destLng\", status, \"createdAt\", \"updatedAt\") VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 37.7749, -122.4194, 37.7849, -122.4094, 'ACTIVE', NOW(), NOW());"
+          psql "postgresql://postgres:test@localhost:5432/noctowl_test" -c "INSERT INTO \"Trip\" (id, \"userId\", \"startLat\", \"startLon\", \"endLat\", \"endLon\", status, \"createdAt\", \"updatedAt\") VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 37.7749, -122.4194, 37.7849, -122.4094, 'ACTIVE', NOW(), NOW());"
 
       - name: Run backup and restore verification
         run: |

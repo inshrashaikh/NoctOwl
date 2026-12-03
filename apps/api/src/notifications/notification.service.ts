@@ -1,13 +1,20 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { DeliveryStatus, NotificationType, Prisma } from '@prisma/client';
+import {
+  DeliveryStatus,
+  Notification,
+  NotificationType,
+  Prisma,
+} from '@prisma/client';
 import { Queue } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
+import { ListNotificationsQueryDto } from './dto/list-notifications-query.dto';
 import { TriggerEmergencyDto } from './dto/trigger-emergency.dto';
 
 export const EMERGENCY_NOTIFICATIONS_QUEUE = 'emergency-notifications';
@@ -27,6 +34,14 @@ export interface NotificationStatusResult {
   fcmMessageId: string | null;
   deliveredAt: Date | null;
   failureReason: string | null;
+}
+
+export interface NotificationListResult {
+  items: Notification[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
 }
 
 @Injectable()
@@ -132,10 +147,83 @@ export class NotificationService {
     };
   }
 
+  async listNotifications(
+    userId: string,
+    query: ListNotificationsQueryDto,
+  ): Promise<NotificationListResult> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.NotificationWhereInput = {
+      userId,
+      ...(query.tripId ? { tripId: query.tripId } : {}),
+      ...(query.type ? { type: query.type } : {}),
+      ...(query.status ? { status: query.status } : {}),
+    };
+
+    const [items, total] = await Promise.all([
+      this.prisma.notification.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.notification.count({ where }),
+    ]);
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
+  }
+
   async getNotificationStatus(
     userId: string,
     notificationId: string,
   ): Promise<NotificationStatusResult> {
+    const notification = await this.findOwnedNotification(
+      userId,
+      notificationId,
+    );
+    return this.toStatusResult(notification);
+  }
+
+  async acknowledgeNotification(
+    userId: string,
+    notificationId: string,
+  ): Promise<NotificationStatusResult> {
+    const notification = await this.findOwnedNotification(
+      userId,
+      notificationId,
+    );
+
+    if (notification.status === DeliveryStatus.FAILED) {
+      throw new BadRequestException('Cannot acknowledge a failed notification');
+    }
+
+    if (notification.status === DeliveryStatus.ACKNOWLEDGED) {
+      return this.toStatusResult(notification);
+    }
+
+    const updated = await this.prisma.notification.update({
+      where: { id: notificationId },
+      data: { status: DeliveryStatus.ACKNOWLEDGED },
+    });
+
+    this.logger.log(
+      `Notification ${notificationId} acknowledged by user=${userId}`,
+    );
+    return this.toStatusResult(updated);
+  }
+
+  private async findOwnedNotification(
+    userId: string,
+    notificationId: string,
+  ): Promise<Notification> {
     const notification = await this.prisma.notification.findUnique({
       where: { id: notificationId },
     });
@@ -146,13 +234,19 @@ export class NotificationService {
 
     if (notification.userId !== userId) {
       this.logger.warn(
-        `Unauthorized notification status lookup by user=${userId} for notification=${notificationId}`,
+        `Unauthorized notification access by user=${userId} for notification=${notificationId}`,
       );
       throw new ForbiddenException(
         'You do not have access to this notification',
       );
     }
 
+    return notification;
+  }
+
+  private toStatusResult(
+    notification: Notification,
+  ): NotificationStatusResult {
     return {
       notificationId: notification.id,
       status: notification.status,

@@ -7,6 +7,7 @@ import {
 import { Trip, TripStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateTripDto } from './dto/create-trip.dto';
+import { UpdateTripDestinationDto } from './dto/update-trip-destination.dto';
 
 const VALID_TRIP_TRANSITIONS: Record<TripStatus, readonly TripStatus[]> = {
   [TripStatus.PLANNED]: [TripStatus.ACTIVE, TripStatus.CANCELLED],
@@ -85,6 +86,31 @@ export class TripsService {
         !trip.endTime
           ? { endTime: now }
           : {}),
+      },
+    });
+  }
+
+  async updateDestination(
+    userId: string,
+    tripId: string,
+    dto: UpdateTripDestinationDto,
+  ): Promise<Trip> {
+    const trip = await this.getTrip(userId, tripId);
+
+    if (
+      trip.status !== TripStatus.PLANNED &&
+      trip.status !== TripStatus.ACTIVE
+    ) {
+      throw new BadRequestException(
+        `Cannot update destination for a ${trip.status} trip`,
+      );
+    }
+
+    return this.prisma.trip.update({
+      where: { id: tripId },
+      data: {
+        endLat: dto.endLat,
+        endLon: dto.endLon,
       },
     });
   }

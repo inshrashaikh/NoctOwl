@@ -8,7 +8,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
+import { Prisma, RiskAssessment, Trip } from '@prisma/client';
 import { firstValueFrom } from 'rxjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { AssessRiskDto } from './dto/assess-risk.dto';
@@ -92,20 +92,7 @@ export class AiService {
     userId: string,
     dto: AssessRiskDto,
   ): Promise<TripRiskAssessmentResult> {
-    const trip = await this.prisma.trip.findUnique({
-      where: { id: tripId },
-    });
-
-    if (!trip) {
-      throw new NotFoundException('Trip not found');
-    }
-
-    if (trip.userId !== userId) {
-      this.logger.warn(
-        `Unauthorized risk assessment attempt by user=${userId} for trip=${tripId}`,
-      );
-      throw new ForbiddenException('You do not have access to this trip');
-    }
+    const trip = await this.findOwnedTrip(tripId, userId);
 
     const lat = dto.lat ?? trip.startLat;
     const lon = dto.lon ?? trip.startLon;
@@ -144,5 +131,38 @@ export class AiService {
       factors: assessment.factors,
       assessedAt: saved.assessedAt,
     };
+  }
+
+  async listTripRiskAssessments(
+    tripId: string,
+    userId: string,
+    limit: number = 20,
+  ): Promise<RiskAssessment[]> {
+    await this.findOwnedTrip(tripId, userId);
+
+    return this.prisma.riskAssessment.findMany({
+      where: { tripId },
+      orderBy: { assessedAt: 'desc' },
+      take: limit,
+    });
+  }
+
+  private async findOwnedTrip(tripId: string, userId: string): Promise<Trip> {
+    const trip = await this.prisma.trip.findUnique({
+      where: { id: tripId },
+    });
+
+    if (!trip) {
+      throw new NotFoundException('Trip not found');
+    }
+
+    if (trip.userId !== userId) {
+      this.logger.warn(
+        `Unauthorized risk assessment access by user=${userId} for trip=${tripId}`,
+      );
+      throw new ForbiddenException('You do not have access to this trip');
+    }
+
+    return trip;
   }
 }

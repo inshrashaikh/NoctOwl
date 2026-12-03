@@ -51,6 +51,16 @@ describe('GeofencingController (e2e)', () => {
     const zoneId = (createRes.body as { id: string }).id;
 
     await request(app.getHttpServer())
+      .get(`/safe-zones/${zoneId}`)
+      .set('Authorization', `Bearer ${owner.accessToken}`)
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .get(`/safe-zones/${zoneId}`)
+      .set('Authorization', `Bearer ${other.accessToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
       .patch(`/safe-zones/${zoneId}`)
       .set('Authorization', `Bearer ${other.accessToken}`)
       .send({ name: 'Hijacked' })

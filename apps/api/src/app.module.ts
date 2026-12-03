@@ -12,6 +12,7 @@ import { SentryModule } from '@sentry/nestjs/setup';
 import { AdminModule } from './admin/admin.module';
 import { AiModule } from './ai/ai.module';
 import { AuthModule } from './auth/auth.module';
+import { CityRiskModule } from './city-risk/city-risk.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
 import { GeofencingModule } from './geofencing/geofencing.module';
@@ -22,48 +23,31 @@ import { MetricsModule } from './metrics/metrics.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RealtimeModule } from './realtime/realtime.module';
+import { parseRedisConnection } from './redis/redis.config';
 import { RedisModule } from './redis/redis.module';
+import { RedisService } from './redis/redis.service';
+import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
 import { RoutingModule } from './routing/routing.module';
 import { SyncModule } from './sync/sync.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { TripsModule } from './trips/trips.module';
 import { UsersModule } from './users/users.module';
 
-function parseRedisConnection(configService: ConfigService): {
-  host: string;
-  port: number;
-} {
-  const redisUrl = configService.get<string>('REDIS_URL');
-  if (redisUrl) {
-    try {
-      const parsed = new URL(redisUrl);
-      return {
-        host: parsed.hostname || 'redis',
-        port: parsed.port ? Number(parsed.port) : 6379,
-      };
-    } catch {
-      // Fallback to discrete REDIS_HOST / REDIS_PORT env vars
-    }
-  }
-
-  return {
-    host: configService.get<string>('REDIS_HOST') || 'redis',
-    port: Number(configService.get<string>('REDIS_PORT') || 6379),
-  };
-}
-
 @Module({
   imports: [
     SentryModule.forRoot(),
     ConfigModule.forRoot({ isGlobal: true }),
     ThrottlerModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) => [
-        {
-          ttl: 60000,
-          limit: Number(configService.get<string>('THROTTLE_LIMIT') || 100),
-        },
-      ],
+      inject: [ConfigService, RedisService],
+      useFactory: (configService: ConfigService, redis: RedisService) => ({
+        throttlers: [
+          {
+            ttl: 60000,
+            limit: Number(configService.get<string>('THROTTLE_LIMIT') || 100),
+          },
+        ],
+        storage: new RedisThrottlerStorage(redis),
+      }),
     }),
     BullModule.forRootAsync({
       inject: [ConfigService],
@@ -81,6 +65,7 @@ function parseRedisConnection(configService: ConfigService): {
     PrismaModule,
     RedisModule,
     AuthModule,
+    CityRiskModule,
     UsersModule,
     TripsModule,
     RealtimeModule,

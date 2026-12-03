@@ -47,13 +47,19 @@ describe('NotificationProcessor & FcmService', () => {
     expect(prisma.notification.update).not.toHaveBeenCalled();
   });
 
-  it('is idempotent and skips already DELIVERED or SENT notifications', async () => {
-    prisma.notification.findUnique.mockResolvedValue({
+  it('is idempotent and skips already DELIVERED or ACKNOWLEDGED notifications', async () => {
+    prisma.notification.findUnique.mockResolvedValueOnce({
       id: 'notif-1',
       status: DeliveryStatus.DELIVERED,
     });
 
     await processor.process(makeJob('notif-1'));
+
+    prisma.notification.findUnique.mockResolvedValueOnce({
+      id: 'notif-2',
+      status: DeliveryStatus.ACKNOWLEDGED,
+    });
+    await processor.process(makeJob('notif-2'));
 
     expect(fcmService.send).not.toHaveBeenCalled();
     expect(prisma.notification.update).not.toHaveBeenCalled();
@@ -137,8 +143,191 @@ describe('NotificationProcessor & FcmService', () => {
         fcmMessageId: 'projects/noctowl/messages/123',
         deliveredAt: expect.any(Date),
         failureReason: null,
+        metadata: expect.objectContaining({
+          deliverySummary: expect.objectContaining({
+            totalRecipients: 1,
+            deliveredCount: 1,
+            failedCount: 0,
+          }),
+          deliveryOutcomes: expect.objectContaining({
+            c1: expect.objectContaining({
+              contactId: 'c1',
+              status: 'DELIVERED',
+              fcmMessageId: 'projects/noctowl/messages/123',
+            }),
+          }),
+        }),
       },
     });
+  });
+
+  it('never marks DELIVERED on partial failure, tracks per-recipient outcomes, and throws for BullMQ retry', async () => {
+    prisma.notification.findUnique.mockResolvedValue({
+      id: 'notif-partial',
+      userId: 'user-1',
+      tripId: 'trip-1',
+      type: NotificationType.EMERGENCY,
+      title: 'SOS',
+      body: 'Help needed',
+      status: DeliveryStatus.PENDING,
+      metadata: { lat: 19.88, lon: 75.34 },
+    });
+    prisma.emergencyContact.findMany.mockResolvedValue([
+      { id: 'c1', fcmToken: 'good-token-1234' },
+      { id: 'c2', fcmToken: 'bad-token-5678' },
+    ]);
+    fcmService.send
+      .mockResolvedValueOnce('fcm-msg-c1')
+      .mockRejectedValueOnce(new Error('Token unregistered'));
+
+    const retryableJob = {
+      id: 'job-retry-1',
+      attemptsMade: 0,
+      opts: { attempts: 3 },
+      data: { notificationId: 'notif-partial' },
+    } as unknown as Job<EmergencyJobData>;
+
+    await expect(processor.process(retryableJob)).rejects.toThrow(
+      /Partial delivery: 1 of 2 recipients failed/,
+    );
+
+    const lastUpdate = prisma.notification.update.mock.calls.at(-1)?.[0] as {
+      data: {
+        status: DeliveryStatus;
+        deliveredAt: Date | null;
+        failureReason: string;
+        metadata: {
+          lat: number;
+          deliverySummary: { deliveredCount: number; failedCount: number };
+          deliveryOutcomes: Record<string, { status: string; error?: string }>;
+        };
+      };
+    };
+
+    expect(lastUpdate.data.status).toBe(DeliveryStatus.SENT);
+    expect(lastUpdate.data.status).not.toBe(DeliveryStatus.DELIVERED);
+    expect(lastUpdate.data.deliveredAt).toBeNull();
+    expect(lastUpdate.data.failureReason).toContain('1 of 2 recipients failed');
+    expect(lastUpdate.data.metadata.lat).toBe(19.88);
+    expect(lastUpdate.data.metadata.deliverySummary).toMatchObject({
+      deliveredCount: 1,
+      failedCount: 1,
+    });
+    expect(lastUpdate.data.metadata.deliveryOutcomes.c1.status).toBe(
+      'DELIVERED',
+    );
+    expect(lastUpdate.data.metadata.deliveryOutcomes.c2).toMatchObject({
+      status: 'FAILED',
+      error: 'Token unregistered',
+    });
+
+    // Retry attempt skips already-delivered c1 and completes DELIVERED once c2 succeeds
+    jest.clearAllMocks();
+    prisma.notification.findUnique.mockResolvedValue({
+      id: 'notif-partial',
+      userId: 'user-1',
+      tripId: 'trip-1',
+      type: NotificationType.EMERGENCY,
+      title: 'SOS',
+      body: 'Help needed',
+      status: DeliveryStatus.SENT,
+      fcmMessageId: 'fcm-msg-c1',
+      metadata: lastUpdate.data.metadata,
+    });
+    prisma.emergencyContact.findMany.mockResolvedValue([
+      { id: 'c1', fcmToken: 'good-token-1234' },
+      { id: 'c2', fcmToken: 'bad-token-5678' },
+    ]);
+    fcmService.send.mockResolvedValueOnce('fcm-msg-c2');
+
+    const retryAttempt2 = {
+      id: 'job-retry-1',
+      attemptsMade: 1,
+      opts: { attempts: 3 },
+      data: { notificationId: 'notif-partial' },
+    } as unknown as Job<EmergencyJobData>;
+
+    await expect(processor.process(retryAttempt2)).resolves.toBeUndefined();
+    expect(fcmService.send).toHaveBeenCalledTimes(1);
+    expect(fcmService.send).toHaveBeenCalledWith(
+      'bad-token-5678',
+      expect.any(Object),
+    );
+    expect(prisma.notification.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: DeliveryStatus.DELIVERED,
+          failureReason: null,
+        }),
+      }),
+    );
+  });
+
+  it('throws on intermediate total failure for BullMQ retry, and marks FAILED on final attempt', async () => {
+    prisma.notification.findUnique.mockResolvedValue({
+      id: 'notif-total-fail',
+      userId: 'user-1',
+      tripId: null,
+      type: NotificationType.EMERGENCY,
+      title: 'SOS',
+      body: 'Help needed',
+      status: DeliveryStatus.PENDING,
+    });
+    prisma.emergencyContact.findMany.mockResolvedValue([
+      { id: 'c1', fcmToken: 'token-1234' },
+    ]);
+    fcmService.send.mockRejectedValue(new Error('Transient FCM 503'));
+
+    await expect(
+      processor.process({
+        id: 'job-2',
+        attemptsMade: 0,
+        opts: { attempts: 3 },
+        data: { notificationId: 'notif-total-fail' },
+      } as unknown as Job<EmergencyJobData>),
+    ).rejects.toThrow('Transient FCM 503');
+
+    expect(prisma.notification.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: DeliveryStatus.PENDING,
+          failureReason: 'Transient FCM 503',
+        }),
+      }),
+    );
+
+    jest.clearAllMocks();
+    prisma.notification.findUnique.mockResolvedValue({
+      id: 'notif-total-fail',
+      userId: 'user-1',
+      tripId: null,
+      type: NotificationType.EMERGENCY,
+      title: 'SOS',
+      body: 'Help needed',
+      status: DeliveryStatus.PENDING,
+    });
+    prisma.emergencyContact.findMany.mockResolvedValue([
+      { id: 'c1', fcmToken: 'token-1234' },
+    ]);
+    fcmService.send.mockRejectedValue(new Error('Transient FCM 503'));
+
+    await expect(
+      processor.process({
+        id: 'job-2',
+        attemptsMade: 2,
+        opts: { attempts: 3 },
+        data: { notificationId: 'notif-total-fail' },
+      } as unknown as Job<EmergencyJobData>),
+    ).rejects.toThrow('Transient FCM 503');
+
+    expect(prisma.notification.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: DeliveryStatus.FAILED,
+          failureReason: 'Transient FCM 503',
+        }),
+      }),
+    );
   });
 
   it('marks FAILED with first error reason when all FCM sends fail', async () => {
@@ -167,6 +356,13 @@ describe('NotificationProcessor & FcmService', () => {
       data: {
         status: DeliveryStatus.FAILED,
         failureReason: 'Invalid registration token',
+        metadata: expect.objectContaining({
+          deliverySummary: expect.objectContaining({
+            totalRecipients: 2,
+            deliveredCount: 0,
+            failedCount: 2,
+          }),
+        }),
       },
     });
   });

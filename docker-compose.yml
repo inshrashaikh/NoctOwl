@@ -21,13 +21,24 @@ services:
   redis:
     image: redis:7-alpine
     container_name: noctowl-redis
-    command: ["redis-server", "--appendonly", "yes"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set and non-empty}
+    command:
+      [
+        "sh",
+        "-c",
+        "case \"$$REDIS_PASSWORD\" in \"\"|[[:space:]]*|*[[:space:]]) echo 'REDIS_PASSWORD must be non-empty without leading/trailing whitespace' >&2; exit 1;; esac; exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\"",
+      ]
     volumes:
       - redis_data:/data
     networks:
       - noctowl-net
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test:
+        [
+          "CMD-SHELL",
+          "case \"$$REDIS_PASSWORD\" in \"\"|[[:space:]]*|*[[:space:]]) exit 1;; esac; REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG",
+        ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -66,10 +77,18 @@ services:
         required: false
     environment:
       PORT: ${PORT:-3000}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       DATABASE_URL: postgresql://${POSTGRES_USER:-noctowl}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-noctowl}?schema=public
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      REDIS_URL: ${REDIS_URL:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set and non-empty}
       JWT_SECRET: ${JWT_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+      SMS_WEBHOOK_URL: ${SMS_WEBHOOK_URL:-}
+      SMS_WEBHOOK_API_KEY: ${SMS_WEBHOOK_API_KEY:-}
       VALHALLA_URL: ${VALHALLA_URL:-http://valhalla:8002}
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8000}
       REDIS_HOST: ${REDIS_HOST:-redis}

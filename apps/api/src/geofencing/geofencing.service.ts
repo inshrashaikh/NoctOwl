@@ -82,6 +82,10 @@ export class GeofencingService {
     });
   }
 
+  async getSafeZone(userId: string, zoneId: string): Promise<SafeZone> {
+    return this.findOwnedZone(userId, zoneId);
+  }
+
   async updateSafeZone(
     userId: string,
     zoneId: string,

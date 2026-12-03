@@ -5,7 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
+import { refreshTokenKey } from '../auth/auth.tokens';
 import { PrismaService } from '../prisma/prisma.service';
+import { TrackingGateway } from '../realtime/tracking.gateway';
+import { RedisService } from '../redis/redis.service';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
 
 const ADMIN_USER_SELECT = {
@@ -23,7 +26,11 @@ const ADMIN_USER_SELECT = {
 export class AdminUsersService {
   private readonly logger = new Logger(AdminUsersService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+    private readonly gateway: TrackingGateway,
+  ) {}
 
   async listUsers(query: ListUsersQueryDto) {
     const page = query.page ?? 1;
@@ -100,8 +107,12 @@ export class AdminUsersService {
 
     const updated = await this.prisma.user.update({
       where: { id: userId },
-      data: { role },
+      data: { role, tokenVersion: { increment: 1 } },
       select: ADMIN_USER_SELECT,
+    });
+    await this.gateway.terminateUserSockets(userId, {
+      status: 401,
+      reason: 'Session invalidated by role change',
     });
 
     this.logger.log(
@@ -126,11 +137,35 @@ export class AdminUsersService {
 
     const updated = await this.prisma.user.update({
       where: { id: userId },
-      data: { active: false },
+      data: { active: false, tokenVersion: { increment: 1 } },
       select: ADMIN_USER_SELECT,
+    });
+    await this.redis.del(refreshTokenKey(userId));
+    await this.gateway.terminateUserSockets(userId, {
+      status: 401,
+      reason: 'User account is deactivated',
     });
 
     this.logger.log(`Admin ${adminId} deactivated user ${userId}`);
+    return updated;
+  }
+
+  async activateUser(adminId: string, userId: string) {
+    const existing = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('User not found');
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { active: true },
+      select: ADMIN_USER_SELECT,
+    });
+
+    this.logger.log(`Admin ${adminId} activated user ${userId}`);
     return updated;
   }
 }

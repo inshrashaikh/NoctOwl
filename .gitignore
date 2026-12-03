@@ -13,6 +13,7 @@ out/
 .env
 .env.local
 .env.*.local
+.env.*
 !.env.example
 
 # Prisma
@@ -92,3 +93,8 @@ temp/
 
 # EAS / Expo build secrets
 apps/mobile/eas-build-*.json
+
+# Datasets & data pipeline logs (keep data docs, reports, official_requests, and scripts trackable)
+data/raw/
+data/processed/
+data/logs/

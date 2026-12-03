@@ -6,7 +6,9 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -20,8 +22,10 @@ import {
   AuthenticatedUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
+import { ListNotificationsQueryDto } from './dto/list-notifications-query.dto';
 import { TriggerEmergencyDto } from './dto/trigger-emergency.dto';
 import {
+  NotificationListResult,
   NotificationService,
   NotificationStatusResult,
   TriggerEmergencyResult,
@@ -33,6 +37,16 @@ import {
 @UseGuards(JwtAuthGuard)
 export class NotificationsController {
   constructor(private readonly notificationService: NotificationService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'List emergency and alert notifications for authenticated user' })
+  @ApiResponse({ status: 200, description: 'Paginated notifications returned' })
+  listNotifications(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListNotificationsQueryDto,
+  ): Promise<NotificationListResult> {
+    return this.notificationService.listNotifications(user.userId, query);
+  }
 
   @Post('trigger')
   @HttpCode(HttpStatus.CREATED)
@@ -53,6 +67,19 @@ export class NotificationsController {
     @Param('notificationId', new ParseUUIDPipe()) notificationId: string,
   ): Promise<NotificationStatusResult> {
     return this.notificationService.getNotificationStatus(
+      user.userId,
+      notificationId,
+    );
+  }
+
+  @Patch(':notificationId/acknowledge')
+  @ApiOperation({ summary: 'Acknowledge an emergency or geofence notification' })
+  @ApiResponse({ status: 200, description: 'Notification acknowledged' })
+  acknowledge(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('notificationId', new ParseUUIDPipe()) notificationId: string,
+  ): Promise<NotificationStatusResult> {
+    return this.notificationService.acknowledgeNotification(
       user.userId,
       notificationId,
     );

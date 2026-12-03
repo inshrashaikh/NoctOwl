@@ -7,10 +7,34 @@ import { configureApp } from '../src/app.setup';
 import { EMERGENCY_NOTIFICATIONS_QUEUE } from '../src/notifications/notification.service';
 import { RedisService } from '../src/redis/redis.service';
 import { VALHALLA_CLIENT } from '../src/routing/routing.service';
-import { InMemoryRedisService } from './utils/test-app';
+import { InMemoryRedisService, uniquePhone } from './utils/test-app';
 
 describe('Security & Observability Hardening (e2e)', () => {
   let app: INestApplication;
+  const touchedThrottleKeys = new Set<string>();
+  const touchedPhones = new Set<string>();
+
+  const trackPhone = (phone: string): string => {
+    touchedPhones.add(phone);
+    return phone;
+  };
+
+  const clearRecordedKeys = async (): Promise<void> => {
+    const redis = app.get(RedisService);
+    for (const key of touchedThrottleKeys) {
+      await redis.del(key);
+    }
+    touchedThrottleKeys.clear();
+
+    for (const phone of touchedPhones) {
+      await redis.del(`otp:${phone}`);
+      await redis.del(`otp:cooldown:${phone}`);
+      await redis.del(`otp:req-limit:${phone}`);
+      await redis.del(`otp:attempts:${phone}`);
+      await redis.del(`otp:lockout:${phone}`);
+    }
+    touchedPhones.clear();
+  };
 
   beforeAll(async () => {
     const builder = Test.createTestingModule({
@@ -31,9 +55,25 @@ describe('Security & Observability Hardening (e2e)', () => {
     app = moduleRef.createNestApplication();
     configureApp(app);
     await app.init();
+
+    const redis = app.get(RedisService);
+    const originalIncrement = redis.incrementThrottleAtomically.bind(redis);
+    jest
+      .spyOn(redis, 'incrementThrottleAtomically')
+      .mockImplementation(async (params) => {
+        touchedThrottleKeys.add(params.hitsKey);
+        touchedThrottleKeys.add(params.blockKey);
+        return originalIncrement(params);
+      });
+  });
+
+  afterEach(async () => {
+    await clearRecordedKeys();
   });
 
   afterAll(async () => {
+    await clearRecordedKeys();
+    jest.restoreAllMocks();
     await app.close();
   });
 
@@ -43,6 +83,20 @@ describe('Security & Observability Hardening (e2e)', () => {
     expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['content-security-policy']).toContain("default-src 'self'");
+  });
+
+  it('reports PostgreSQL and Redis readiness at GET /health/ready', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/health/ready')
+      .expect(200);
+
+    expect(res.body).toEqual({
+      status: 'ready',
+      checks: {
+        postgres: { status: 'up' },
+        redis: { status: 'up' },
+      },
+    });
   });
 
   it('exposes Prometheus metrics at GET /metrics', async () => {
@@ -89,20 +143,40 @@ describe('Security & Observability Hardening (e2e)', () => {
   it('rejects unknown properties with ValidationPipe forbidNonWhitelisted', async () => {
     const res = await request(app.getHttpServer())
       .post('/auth/otp/request')
-      .send({ phone: '+15550009999', extraEvilField: true });
+      .send({ phone: trackPhone(uniquePhone()), extraEvilField: true });
 
     expect(res.status).toBe(400);
   });
 
-  it('enforces strict auth rate limit (429 after 5 requests/min)', async () => {
-    const statuses: number[] = [];
-    for (let i = 0; i < 10; i += 1) {
+  it('enforces exact auth rate limit threshold (5 allowed, 6th returns 429 with Retry-After)', async () => {
+    for (let i = 0; i < 5; i += 1) {
       const res = await request(app.getHttpServer())
         .post('/auth/otp/request')
-        .send({ phone: `+1555000880${i}` });
+        .send({ phone: trackPhone(uniquePhone()) });
+      expect(res.status).toBe(200);
+      expect(res.headers['x-ratelimit-limit']).toBe('5');
+      expect(res.headers['x-ratelimit-remaining']).toBe(String(4 - i));
+      expect(Number(res.headers['x-ratelimit-reset'])).toBeGreaterThan(0);
+    }
+
+    const blocked = await request(app.getHttpServer())
+      .post('/auth/otp/request')
+      .send({ phone: trackPhone(uniquePhone()) });
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
+  it('cannot bypass auth rate limit using spoofed X-Forwarded-For when TRUST_PROXY=false', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 7; i += 1) {
+      const res = await request(app.getHttpServer())
+        .post('/auth/otp/request')
+        .set('X-Forwarded-For', `203.0.113.${i + 1}`)
+        .send({ phone: trackPhone(uniquePhone()) });
       statuses.push(res.status);
     }
 
-    expect(statuses).toContain(429);
+    expect(statuses.slice(0, 5)).toEqual([200, 200, 200, 200, 200]);
+    expect(statuses.slice(5)).toEqual([429, 429]);
   });
 });

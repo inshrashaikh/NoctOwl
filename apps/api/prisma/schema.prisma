@@ -7,17 +7,18 @@ datasource db {
 }
 
 model User {
-  id           String             @id @default(uuid())
-  phone        String             @unique
-  name         String?
-  email        String?            @unique
+  id            String             @id @default(uuid())
+  phone         String             @unique
+  name          String?
+  email         String?            @unique
   passwordHash  String?
   role          Role               @default(USER)
   active        Boolean            @default(true)
+  tokenVersion  Int                @default(0)
   createdAt     DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
-  profile      Profile?
-  contacts     EmergencyContact[]
+  updatedAt     DateTime           @updatedAt
+  profile       Profile?
+  contacts      EmergencyContact[]
   trips         Trip[]
   notifications Notification[]
   safeZones     SafeZone[]
@@ -49,16 +50,16 @@ model EmergencyContact {
 }
 
 model Trip {
-  id        String     @id @default(uuid())
-  userId    String
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title     String?
-  status    TripStatus @default(PLANNED)
-  startTime DateTime?
-  endTime   DateTime?
-  startLat  Float?
-  startLon  Float?
-  endLat    Float?
+  id              String           @id @default(uuid())
+  userId          String
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title           String?
+  status          TripStatus       @default(PLANNED)
+  startTime       DateTime?
+  endTime         DateTime?
+  startLat        Float?
+  startLon        Float?
+  endLat          Float?
   endLon          Float?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
@@ -186,4 +187,148 @@ model GeofenceEvent {
 enum GeofenceEventType {
   ENTER
   EXIT
+}
+
+enum DataSourceType {
+  OFFICIAL_OPEN_DATA
+  OSM_DERIVED
+  COMMUNITY
+  SYNTHETIC_BASELINE
+}
+
+enum RiskZoneType {
+  LOCALITY
+  WARD
+  PRECINCT
+  GRID_CELL
+}
+
+enum RiskCategory {
+  OVERALL
+  CRIME
+  ACCIDENT
+  LIGHTING
+  INFRASTRUCTURE
+}
+
+enum RiskTimeBucket {
+  ALL_HOURS
+  DAY
+  EVENING
+  LATE_NIGHT
+}
+
+enum RiskDayType {
+  ALL
+  WEEKDAY
+  WEEKEND
+}
+
+enum RiskIngestionStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model RiskDataSource {
+  id             String             @id @default(uuid())
+  code           String             @unique
+  name           String
+  sourceType     DataSourceType
+  publisher      String?
+  url            String?
+  license        String?
+  refreshCadence String?
+  lastIngestedAt DateTime?
+  metadata       Json?
+  active         Boolean            @default(true)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  ingestionRuns  RiskIngestionRun[]
+  scores         RiskZoneScore[]
+}
+
+model RiskIngestionRun {
+  id              String              @id @default(uuid())
+  sourceId        String
+  source          RiskDataSource      @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  datasetVersion  String
+  status          RiskIngestionStatus @default(PENDING)
+  recordsRead     Int                 @default(0)
+  recordsUpserted Int                 @default(0)
+  recordsSkipped  Int                 @default(0)
+  startedAt       DateTime            @default(now())
+  completedAt     DateTime?
+  errorMessage    String?
+  metadata        Json?
+  scores          RiskZoneScore[]
+
+  @@index([sourceId, startedAt])
+}
+
+model City {
+  id          String                                   @id @default(uuid())
+  slug        String                                   @unique
+  name        String
+  countryCode String
+  region      String?
+  timezone    String
+  centerLat   Float
+  centerLon   Float
+  boundary    Unsupported("geometry(MultiPolygon, 4326)")?
+  active      Boolean                                  @default(true)
+  createdAt   DateTime                                 @default(now())
+  updatedAt   DateTime                                 @updatedAt
+  zones       RiskZone[]
+
+  @@index([active])
+}
+
+model RiskZone {
+  id          String                                  @id @default(uuid())
+  cityId      String
+  city        City                                    @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  slug        String
+  name        String
+  zoneType    RiskZoneType                            @default(LOCALITY)
+  boundary    Unsupported("geometry(MultiPolygon, 4326)")
+  centroidLat Float
+  centroidLon Float
+  areaSqKm    Float?
+  attributes  Json?
+  active      Boolean                                 @default(true)
+  createdAt   DateTime                                @default(now())
+  updatedAt   DateTime                                @updatedAt
+  scores      RiskZoneScore[]
+
+  @@unique([cityId, slug])
+  @@index([cityId, active])
+}
+
+model RiskZoneScore {
+  id             String            @id @default(uuid())
+  riskZoneId     String
+  riskZone       RiskZone          @relation(fields: [riskZoneId], references: [id], onDelete: Cascade)
+  sourceId       String
+  source         RiskDataSource    @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  ingestionRunId String?
+  ingestionRun   RiskIngestionRun? @relation(fields: [ingestionRunId], references: [id], onDelete: SetNull)
+  category       RiskCategory
+  timeBucket     RiskTimeBucket    @default(ALL_HOURS)
+  dayType        RiskDayType       @default(ALL)
+  riskScore      Float
+  incidentCount  Int?
+  severityIndex  Float?
+  confidence     Float             @default(1.0)
+  features       Json?
+  sourceVersion  String?
+  effectiveFrom  DateTime          @default(now())
+  effectiveTo    DateTime?
+  isCurrent      Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+
+  @@index([riskZoneId, isCurrent, category, timeBucket, dayType])
+  @@index([sourceId, effectiveFrom])
+  @@index([ingestionRunId])
 }

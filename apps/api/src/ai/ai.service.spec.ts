@@ -17,7 +17,7 @@ describe('AiService', () => {
   let configService: { get: jest.Mock };
   let prisma: {
     trip: { findUnique: jest.Mock };
-    riskAssessment: { create: jest.Mock };
+    riskAssessment: { create: jest.Mock; findMany: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -25,7 +25,7 @@ describe('AiService', () => {
     configService = { get: jest.fn().mockReturnValue(undefined) };
     prisma = {
       trip: { findUnique: jest.fn() },
-      riskAssessment: { create: jest.fn() },
+      riskAssessment: { create: jest.fn(), findMany: jest.fn() },
     };
 
     const moduleRef = await Test.createTestingModule({
@@ -175,6 +175,37 @@ describe('AiService', () => {
         factors: [{ name: 'baseline', contribution: 0.2 }],
         assessedAt,
       });
+    });
+  });
+
+  describe('listTripRiskAssessments', () => {
+    it('enforces trip existence and ownership and returns recent assessments', async () => {
+      prisma.trip.findUnique.mockResolvedValueOnce(null);
+      await expect(
+        service.listTripRiskAssessments('trip-missing', 'user-1'),
+      ).rejects.toThrow(NotFoundException);
+
+      prisma.trip.findUnique.mockResolvedValueOnce({
+        id: 'trip-1',
+        userId: 'other-user',
+      });
+      await expect(
+        service.listTripRiskAssessments('trip-1', 'user-1'),
+      ).rejects.toThrow(ForbiddenException);
+
+      prisma.trip.findUnique.mockResolvedValueOnce({
+        id: 'trip-1',
+        userId: 'user-1',
+      });
+      prisma.riskAssessment.findMany.mockResolvedValueOnce([{ id: 'ra-1' }]);
+
+      const res = await service.listTripRiskAssessments('trip-1', 'user-1', 5);
+      expect(prisma.riskAssessment.findMany).toHaveBeenCalledWith({
+        where: { tripId: 'trip-1' },
+        orderBy: { assessedAt: 'desc' },
+        take: 5,
+      });
+      expect(res).toEqual([{ id: 'ra-1' }]);
     });
   });
 });

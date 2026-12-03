@@ -1,5 +1,9 @@
 import { getQueueToken } from '@nestjs/bullmq';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DeliveryStatus, NotificationType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -12,14 +16,26 @@ describe('NotificationService', () => {
   let service: NotificationService;
   let prisma: {
     trip: { findUnique: jest.Mock };
-    notification: { create: jest.Mock; findUnique: jest.Mock };
+    notification: {
+      create: jest.Mock;
+      findUnique: jest.Mock;
+      findMany: jest.Mock;
+      count: jest.Mock;
+      update: jest.Mock;
+    };
   };
   let queue: { add: jest.Mock };
 
   beforeEach(async () => {
     prisma = {
       trip: { findUnique: jest.fn() },
-      notification: { create: jest.fn(), findUnique: jest.fn() },
+      notification: {
+        create: jest.fn(),
+        findUnique: jest.fn(),
+        findMany: jest.fn(),
+        count: jest.fn(),
+        update: jest.fn(),
+      },
     };
     queue = { add: jest.fn().mockResolvedValue({ id: 'job-1' }) };
 
@@ -140,6 +156,120 @@ describe('NotificationService', () => {
         deliveredAt,
         failureReason: null,
       });
+    });
+  });
+
+  describe('listNotifications', () => {
+    it('lists paginated notifications filtered by tripId, type, and status for the owner', async () => {
+      prisma.notification.findMany.mockResolvedValue([{ id: 'notif-1' }]);
+      prisma.notification.count.mockResolvedValue(12);
+
+      const res = await service.listNotifications('user-1', {
+        tripId: 'trip-1',
+        type: NotificationType.EMERGENCY,
+        status: DeliveryStatus.DELIVERED,
+        page: 2,
+        limit: 5,
+      });
+
+      expect(prisma.notification.findMany).toHaveBeenCalledWith({
+        where: {
+          userId: 'user-1',
+          tripId: 'trip-1',
+          type: NotificationType.EMERGENCY,
+          status: DeliveryStatus.DELIVERED,
+        },
+        orderBy: { createdAt: 'desc' },
+        skip: 5,
+        take: 5,
+      });
+      expect(res).toEqual({
+        items: [{ id: 'notif-1' }],
+        total: 12,
+        page: 2,
+        limit: 5,
+        totalPages: 3,
+      });
+
+      prisma.notification.findMany.mockResolvedValue([]);
+      prisma.notification.count.mockResolvedValue(0);
+      const defaults = await service.listNotifications('user-1', {});
+      expect(defaults.page).toBe(1);
+      expect(defaults.limit).toBe(20);
+      expect(defaults.totalPages).toBe(1);
+    });
+  });
+
+  describe('acknowledgeNotification', () => {
+    it('rejects missing, non-owned, and failed notifications', async () => {
+      prisma.notification.findUnique.mockResolvedValueOnce(null);
+      await expect(
+        service.acknowledgeNotification('user-1', 'notif-missing'),
+      ).rejects.toThrow(NotFoundException);
+
+      prisma.notification.findUnique.mockResolvedValueOnce({
+        id: 'notif-1',
+        userId: 'other-user',
+        status: DeliveryStatus.DELIVERED,
+      });
+      await expect(
+        service.acknowledgeNotification('user-1', 'notif-1'),
+      ).rejects.toThrow(ForbiddenException);
+
+      prisma.notification.findUnique.mockResolvedValueOnce({
+        id: 'notif-1',
+        userId: 'user-1',
+        status: DeliveryStatus.FAILED,
+      });
+      await expect(
+        service.acknowledgeNotification('user-1', 'notif-1'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('returns idempotently when already ACKNOWLEDGED and transitions DELIVERED to ACKNOWLEDGED', async () => {
+      const deliveredAt = new Date();
+      prisma.notification.findUnique.mockResolvedValueOnce({
+        id: 'notif-1',
+        userId: 'user-1',
+        status: DeliveryStatus.ACKNOWLEDGED,
+        fcmMessageId: 'fcm-1',
+        deliveredAt,
+        failureReason: null,
+      });
+
+      const alreadyAcked = await service.acknowledgeNotification(
+        'user-1',
+        'notif-1',
+      );
+      expect(alreadyAcked.status).toBe(DeliveryStatus.ACKNOWLEDGED);
+      expect(prisma.notification.update).not.toHaveBeenCalled();
+
+      prisma.notification.findUnique.mockResolvedValueOnce({
+        id: 'notif-2',
+        userId: 'user-1',
+        status: DeliveryStatus.DELIVERED,
+        fcmMessageId: 'fcm-2',
+        deliveredAt,
+        failureReason: null,
+      });
+      prisma.notification.update.mockResolvedValueOnce({
+        id: 'notif-2',
+        userId: 'user-1',
+        status: DeliveryStatus.ACKNOWLEDGED,
+        fcmMessageId: 'fcm-2',
+        deliveredAt,
+        failureReason: null,
+      });
+
+      const updated = await service.acknowledgeNotification(
+        'user-1',
+        'notif-2',
+      );
+      expect(prisma.notification.update).toHaveBeenCalledWith({
+        where: { id: 'notif-2' },
+        data: { status: DeliveryStatus.ACKNOWLEDGED },
+      });
+      expect(updated.status).toBe(DeliveryStatus.ACKNOWLEDGED);
     });
   });
 });
