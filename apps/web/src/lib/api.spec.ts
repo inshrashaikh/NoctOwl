@@ -78,7 +78,18 @@ describe("apiClient", () => {
     });
 
     await apiClient.requestOtp("+15550001111");
-    await apiClient.verifyOtp("+15550001111", "123456");
+    await apiClient.verifyOtp("+15550001111", "123456", "req-1");
+    expect(global.fetch).toHaveBeenCalledWith(
+      `${getApiBaseUrl()}/auth/otp/verify`,
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          phone: "+15550001111",
+          otp: "123456",
+          requestId: "req-1",
+        }),
+      }),
+    );
     await apiClient.getMe();
     await apiClient.getUserDetail("u1");
     await apiClient.updateUserRole("u1", "ADMIN");

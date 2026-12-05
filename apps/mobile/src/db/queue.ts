@@ -12,6 +12,8 @@ export interface OfflineQueueItem {
   payload: string;
   occurred_at: string;
   synced: number;
+  retry_count?: number;
+  last_error?: string | null;
 }
 
 export interface LocalTripLocationInput {
@@ -81,6 +83,55 @@ export async function markSynced(
   );
 }
 
+/**
+ * Marks permanently rejected offline queue entries as dead-lettered (synced = -1)
+ * while retaining their last error reason for auditability instead of discarding rows.
+ */
+export async function markDeadLetter(
+  items: Array<{ id: string; reason: string }>,
+  dbOverride?: SQLiteDatabase,
+): Promise<void> {
+  if (items.length === 0) {
+    return;
+  }
+  const db = dbOverride ?? (await getDatabase());
+  for (const item of items) {
+    await db.runAsync(
+      `UPDATE offline_queue
+       SET synced = -1,
+           retry_count = COALESCE(retry_count, 0) + 1,
+           last_error = ?
+       WHERE id = ?`,
+      [item.reason, item.id],
+    );
+  }
+}
+
+/**
+ * Increments retry count for transient per-item rejections and dead-letters
+ * items only after reaching `maxRetries`.
+ */
+export async function recordSyncRetries(
+  items: Array<{ id: string; reason: string }>,
+  maxRetries: number = 5,
+  dbOverride?: SQLiteDatabase,
+): Promise<void> {
+  if (items.length === 0) {
+    return;
+  }
+  const db = dbOverride ?? (await getDatabase());
+  for (const item of items) {
+    await db.runAsync(
+      `UPDATE offline_queue
+       SET retry_count = COALESCE(retry_count, 0) + 1,
+           last_error = ?,
+           synced = CASE WHEN COALESCE(retry_count, 0) + 1 >= ? THEN -1 ELSE synced END
+       WHERE id = ? AND synced = 0`,
+      [item.reason, maxRetries, item.id],
+    );
+  }
+}
+
 export async function clearSynced(
   olderThanDays: number = 7,
   dbOverride?: SQLiteDatabase,
@@ -148,4 +199,194 @@ export async function clearAuthValues(
 ): Promise<void> {
   const db = dbOverride ?? (await getDatabase());
   await db.runAsync(`DELETE FROM auth`, []);
+}
+
+export interface CachedContactRow {
+  id: string;
+  name: string;
+  phone: string;
+  relation: string | null;
+  priority: number;
+  fcm_token: string | null;
+}
+
+export async function cacheContactsLocally(
+  contacts: Array<{
+    id: string;
+    name: string;
+    phone: string;
+    relation: string | null;
+    priority: number;
+    fcmToken: string | null;
+  }>,
+  dbOverride?: SQLiteDatabase,
+): Promise<void> {
+  const db = dbOverride ?? (await getDatabase());
+  const now = new Date().toISOString();
+
+  const applyReplace = async (): Promise<void> => {
+    await db.runAsync(`DELETE FROM cached_contacts`, []);
+    for (const contact of contacts) {
+      await db.runAsync(
+        `INSERT INTO cached_contacts (id, name, phone, relation, priority, fcm_token, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          contact.id,
+          contact.name,
+          contact.phone,
+          contact.relation ?? null,
+          contact.priority ?? 1,
+          contact.fcmToken ?? null,
+          now,
+        ],
+      );
+    }
+  };
+
+  if (typeof db.withTransactionAsync === 'function') {
+    await db.withTransactionAsync(applyReplace);
+  } else {
+    await applyReplace();
+  }
+}
+
+export async function getCachedContactsLocally(
+  dbOverride?: SQLiteDatabase,
+): Promise<
+  Array<{
+    id: string;
+    name: string;
+    phone: string;
+    relation: string | null;
+    priority: number;
+    fcmToken: string | null;
+  }>
+> {
+  const db = dbOverride ?? (await getDatabase());
+  const rows = await db.getAllAsync<CachedContactRow>(
+    `SELECT id, name, phone, relation, priority, fcm_token
+     FROM cached_contacts
+     ORDER BY priority ASC, name ASC`,
+    [],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    phone: row.phone,
+    relation: row.relation,
+    priority: row.priority,
+    fcmToken: row.fcm_token,
+  }));
+}
+
+export async function cacheTripRouteLocally(
+  tripId: string,
+  routeData: unknown,
+  dbOverride?: SQLiteDatabase,
+): Promise<void> {
+  const db = dbOverride ?? (await getDatabase());
+  await db.runAsync(
+    `INSERT INTO cached_trip_routes (trip_id, route_json, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(trip_id) DO UPDATE SET
+       route_json = excluded.route_json,
+       updated_at = excluded.updated_at`,
+    [tripId, JSON.stringify(routeData), new Date().toISOString()],
+  );
+}
+
+export async function getCachedTripRouteLocally(
+  tripId: string,
+  dbOverride?: SQLiteDatabase,
+): Promise<unknown | null> {
+  const db = dbOverride ?? (await getDatabase());
+  const row = await db.getFirstAsync<{ route_json: string }>(
+    `SELECT route_json FROM cached_trip_routes WHERE trip_id = ?`,
+    [tripId],
+  );
+  if (!row) {
+    return null;
+  }
+  try {
+    return JSON.parse(row.route_json) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+export interface PersistedBotMessage {
+  id: string;
+  sessionId: string;
+  tripId: string | null;
+  sender: 'user' | 'bot' | 'system';
+  text: string;
+  intent: string | null;
+  metadata: string | null;
+  createdAt: string;
+}
+
+export async function saveBotMessageLocally(
+  msg: PersistedBotMessage,
+  dbOverride?: SQLiteDatabase,
+): Promise<void> {
+  const db = dbOverride ?? (await getDatabase());
+  await db.runAsync(
+    `INSERT OR REPLACE INTO bot_messages (id, session_id, trip_id, sender, text, intent, metadata, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      msg.id,
+      msg.sessionId,
+      msg.tripId,
+      msg.sender,
+      msg.text,
+      msg.intent,
+      msg.metadata,
+      msg.createdAt,
+    ],
+  );
+}
+
+export async function listBotMessagesLocally(
+  sessionId: string,
+  limit: number = 100,
+  dbOverride?: SQLiteDatabase,
+): Promise<PersistedBotMessage[]> {
+  const db = dbOverride ?? (await getDatabase());
+  const rows = await db.getAllAsync<{
+    id: string;
+    session_id: string;
+    trip_id: string | null;
+    sender: 'user' | 'bot' | 'system';
+    text: string;
+    intent: string | null;
+    metadata: string | null;
+    created_at: string;
+  }>(
+    `SELECT id, session_id, trip_id, sender, text, intent, metadata, created_at
+     FROM bot_messages
+     WHERE session_id = ?
+     ORDER BY created_at DESC
+     LIMIT ?`,
+    [sessionId, limit],
+  );
+  return rows.reverse().map((r) => ({
+    id: r.id,
+    sessionId: r.session_id,
+    tripId: r.trip_id,
+    sender: r.sender,
+    text: r.text,
+    intent: r.intent,
+    metadata: r.metadata,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function clearBotMessagesLocally(
+  sessionId: string,
+  dbOverride?: SQLiteDatabase,
+): Promise<void> {
+  const db = dbOverride ?? (await getDatabase());
+  await db.runAsync(`DELETE FROM bot_messages WHERE session_id = ?`, [
+    sessionId,
+  ]);
 }

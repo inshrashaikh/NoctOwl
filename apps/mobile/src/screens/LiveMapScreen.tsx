@@ -6,8 +6,13 @@ import {
 } from '@maplibre/maplibre-react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { getTripMarkers, getTripTrail } from '../api/trips';
+import { extractRouteCoordinates } from '../bot/routeDeviation';
+import {
+  cacheTripRouteLocally,
+  getCachedTripRouteLocally,
+} from '../db/queue';
 import { useTripStore } from '../store/tripStore';
 import type { RootStackParamList } from '../../App';
 
@@ -17,14 +22,18 @@ const MAP_STYLE_URL =
   process.env.EXPO_PUBLIC_MAP_STYLE_URL ||
   'https://tiles.openfreemap.org/styles/liberty';
 
-export function LiveMapScreen({ route }: Props): React.JSX.Element {
+export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
   const { tripId } = route.params;
   const trail = useTripStore((state) => state.trail);
   const latestLocation = useTripStore((state) => state.latestLocation);
   const safeZones = useTripStore((state) => state.safeZones);
   const lastGeofenceEvent = useTripStore((state) => state.lastGeofenceEvent);
+  const activeDeviation = useTripStore((state) => state.activeDeviation);
   const setTrail = useTripStore((state) => state.setTrail);
   const setSafeZones = useTripStore((state) => state.setSafeZones);
+  const setPlannedRouteCoords = useTripStore(
+    (state) => state.setPlannedRouteCoords,
+  );
 
   useEffect(() => {
     const loadMapData = async (): Promise<void> => {
@@ -35,12 +44,24 @@ export function LiveMapScreen({ route }: Props): React.JSX.Element {
         ]);
         setTrail(trailData.locations);
         setSafeZones(markersData.safeZones);
+        if (trailData.route) {
+          void cacheTripRouteLocally(tripId, trailData.route).catch(
+            () => undefined,
+          );
+          setPlannedRouteCoords(extractRouteCoordinates(trailData.route));
+        }
       } catch (error: unknown) {
         console.warn('Failed to load map trail/markers:', error);
+        const cachedRoute = await getCachedTripRouteLocally(tripId).catch(
+          () => null,
+        );
+        if (cachedRoute) {
+          setPlannedRouteCoords(extractRouteCoordinates(cachedRoute));
+        }
       }
     };
     void loadMapData();
-  }, [tripId, setTrail, setSafeZones]);
+  }, [tripId, setTrail, setSafeZones, setPlannedRouteCoords]);
 
   const centerCoords = useMemo<[number, number]>(() => {
     if (latestLocation) {
@@ -160,6 +181,27 @@ export function LiveMapScreen({ route }: Props): React.JSX.Element {
           </Text>
         </View>
       ) : null}
+
+      {activeDeviation ? (
+        <Pressable
+          style={styles.deviationBanner}
+          onPress={() => navigation.navigate('SafetyBot', { tripId })}
+        >
+          <Text style={styles.deviationBannerText}>
+            Route deviation detected (~{activeDeviation.distanceMeters}m) — Tap to
+            talk to NoctOwl Bot
+          </Text>
+        </Pressable>
+      ) : null}
+
+      <Pressable
+        style={styles.botFab}
+        onPress={() => navigation.navigate('SafetyBot', { tripId })}
+        accessibilityRole="button"
+        accessibilityLabel="Open NoctOwl Bot safety assistant"
+      >
+        <Text style={styles.botFabText}>NoctOwl Bot</Text>
+      </Pressable>
     </View>
   );
 }
@@ -187,5 +229,42 @@ const styles = StyleSheet.create({
     color: '#F8FAFC',
     fontWeight: '700',
     textAlign: 'center',
+  },
+  deviationBanner: {
+    position: 'absolute',
+    top: 72,
+    left: 16,
+    right: 16,
+    backgroundColor: 'rgba(120, 53, 15, 0.94)',
+    borderColor: '#F59E0B',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+  },
+  deviationBannerText: {
+    color: '#FEF3C7',
+    fontWeight: '700',
+    textAlign: 'center',
+    fontSize: 13,
+  },
+  botFab: {
+    position: 'absolute',
+    bottom: 24,
+    right: 16,
+    backgroundColor: '#38BDF8',
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 13,
+    minHeight: 44,
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  botFabText: {
+    color: '#0F172A',
+    fontWeight: '800',
+    fontSize: 14,
   },
 });

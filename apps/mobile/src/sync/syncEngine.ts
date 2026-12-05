@@ -1,12 +1,16 @@
 import NetInfo from '@react-native-community/netinfo';
-import { API_BASE_URL } from '../api/client';
+import { API_BASE_URL, refreshAuthSession } from '../api/client';
 import {
   clearSynced,
   getPending,
+  markDeadLetter,
   markSynced,
   OfflineQueueItem,
+  recordSyncRetries,
 } from '../db/queue';
 import { useAuthStore } from '../store/authStore';
+
+export const MAX_SYNC_ITEM_RETRIES = 5;
 
 export interface SyncBatchResponse {
   processed: number;
@@ -17,6 +21,7 @@ export interface SyncBatchResponse {
 export interface SyncFlushResult {
   flushed: number;
   skipped: number;
+  deadLettered?: number;
   errors: Array<{ clientId: string; reason: string }>;
   offline?: boolean;
 }
@@ -25,6 +30,22 @@ export interface SyncEngineDependencies {
   checkOnline?: () => Promise<boolean>;
   fetchFn?: typeof fetch;
   getToken?: () => string | null;
+}
+
+/**
+ * Classifies server validation/lifecycle rejections that cannot succeed on retry
+ * (for example, replaying an ACTIVE transition against an already COMPLETED trip).
+ */
+export function isTerminalSyncError(reason: string): boolean {
+  const normalized = reason.toLowerCase();
+  return (
+    normalized.includes('invalid trip status transition') ||
+    normalized.includes('trip not found') ||
+    normalized.includes('not found') ||
+    normalized.includes('forbidden') ||
+    normalized.includes('invalid payload') ||
+    normalized.includes('validation')
+  );
 }
 
 async function defaultCheckOnline(): Promise<boolean> {
@@ -56,7 +77,7 @@ async function performFlush(
     return { flushed: 0, skipped: 0, errors: [], offline: true };
   }
 
-  const token = (deps.getToken ?? (() => useAuthStore.getState().accessToken))();
+  let token = (deps.getToken ?? (() => useAuthStore.getState().accessToken))();
   if (!token) {
     return { flushed: 0, skipped: 0, errors: [] };
   }
@@ -75,15 +96,26 @@ async function performFlush(
 
   const fetchImpl = deps.fetchFn ?? fetch;
 
-  try {
-    const response = await fetchImpl(`${API_BASE_URL}/sync/batch`, {
+  const postBatch = (bearerToken: string): Promise<Response> =>
+    fetchImpl(`${API_BASE_URL}/sync/batch`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${bearerToken}`,
       },
       body: JSON.stringify({ actions }),
     });
+
+  try {
+    let response = await postBatch(token);
+
+    if (response.status === 401 && !deps.getToken) {
+      const refreshed = await refreshAuthSession();
+      if (refreshed) {
+        token = refreshed;
+        response = await postBatch(token);
+      }
+    }
 
     if (!response.ok) {
       console.warn(`Sync batch HTTP error: ${response.status}`);
@@ -100,18 +132,42 @@ async function performFlush(
     }
 
     const result = (await response.json()) as SyncBatchResponse;
-    const failedIds = new Set((result.errors ?? []).map((err) => err.clientId));
+    const itemErrors = result.errors ?? [];
+    const failedIds = new Set(itemErrors.map((err) => err.clientId));
     const succeededIds = pending
       .map((item) => item.id)
       .filter((id) => !failedIds.has(id));
 
     await markSynced(succeededIds);
+
+    const terminalItems = itemErrors
+      .filter((err) => isTerminalSyncError(err.reason))
+      .map((err) => ({ id: err.clientId, reason: err.reason }));
+
+    const retryableItems = itemErrors
+      .filter((err) => !isTerminalSyncError(err.reason))
+      .map((err) => ({ id: err.clientId, reason: err.reason }));
+
+    if (terminalItems.length > 0) {
+      for (const item of terminalItems) {
+        console.warn(
+          `[SyncEngine] Dead-lettered permanently rejected sync action (${item.id}): ${item.reason}`,
+        );
+      }
+      await markDeadLetter(terminalItems);
+    }
+
+    if (retryableItems.length > 0) {
+      await recordSyncRetries(retryableItems, MAX_SYNC_ITEM_RETRIES);
+    }
+
     await clearSynced(7);
 
     return {
       flushed: succeededIds.length,
       skipped: result.skipped ?? 0,
-      errors: result.errors ?? [],
+      ...(terminalItems.length > 0 ? { deadLettered: terminalItems.length } : {}),
+      errors: itemErrors,
     };
   } catch (error: unknown) {
     console.warn('Offline sync flush failed:', error);

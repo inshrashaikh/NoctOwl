@@ -14,6 +14,10 @@ import {
   EmergencyContactItem,
   listContacts,
 } from '../api/auth';
+import {
+  cacheContactsLocally,
+  getCachedContactsLocally,
+} from '../db/queue';
 
 export function ContactsScreen(): React.JSX.Element {
   const [contacts, setContacts] = useState<EmergencyContactItem[]>([]);
@@ -26,8 +30,14 @@ export function ContactsScreen(): React.JSX.Element {
     try {
       const data = await listContacts();
       setContacts(data);
+      void cacheContactsLocally(data).catch(() => undefined);
     } catch {
-      Alert.alert('Error', 'Unable to load emergency contacts.');
+      const cached = await getCachedContactsLocally().catch(() => []);
+      if (cached.length > 0) {
+        setContacts(cached);
+      } else {
+        Alert.alert('Error', 'Unable to load emergency contacts.');
+      }
     }
   }, []);
 
@@ -47,7 +57,9 @@ export function ContactsScreen(): React.JSX.Element {
         ...(relation.trim() ? { relation: relation.trim() } : {}),
         ...(fcmToken.trim() ? { fcmToken: fcmToken.trim() } : {}),
       });
-      setContacts((prev) => [...prev, created]);
+      const nextContacts = [...contacts, created];
+      setContacts(nextContacts);
+      void cacheContactsLocally(nextContacts).catch(() => undefined);
       setName('');
       setPhone('');
       setRelation('');
@@ -60,7 +72,9 @@ export function ContactsScreen(): React.JSX.Element {
   const handleDelete = async (id: string): Promise<void> => {
     try {
       await deleteContact(id);
-      setContacts((prev) => prev.filter((c) => c.id !== id));
+      const nextContacts = contacts.filter((c) => c.id !== id);
+      setContacts(nextContacts);
+      void cacheContactsLocally(nextContacts).catch(() => undefined);
     } catch {
       Alert.alert('Error', 'Failed to remove contact.');
     }

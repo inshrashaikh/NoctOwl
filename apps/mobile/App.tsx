@@ -7,6 +7,7 @@ import { socketClient } from './src/realtime/socketClient';
 import { ContactsScreen } from './src/screens/ContactsScreen';
 import { LiveMapScreen } from './src/screens/LiveMapScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { SafetyBotScreen } from './src/screens/SafetyBotScreen';
 import { TripDetailScreen } from './src/screens/TripDetailScreen';
 import { TripListScreen } from './src/screens/TripListScreen';
 import { useAuthStore } from './src/store/authStore';
@@ -18,6 +19,7 @@ export type RootStackParamList = {
   TripDetail: { tripId: string };
   LiveMap: { tripId: string };
   Contacts: undefined;
+  SafetyBot: { tripId?: string } | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -86,6 +88,11 @@ export default function App(): React.JSX.Element {
               name="Contacts"
               component={ContactsScreen}
               options={{ title: 'Emergency Contacts' }}
+            />
+            <Stack.Screen
+              name="SafetyBot"
+              component={SafetyBotScreen}
+              options={{ title: 'NoctOwl Bot', headerShown: false }}
             />
           </>
         ) : (

@@ -1,12 +1,15 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { ingestLocation } from '../api/tracking';
+import { RouteDeviationTracker } from '../bot/routeDeviation';
 import { enqueue, saveLocalTripLocation } from '../db/queue';
+import { useBotStore } from '../store/botStore';
 import { useTripStore } from '../store/tripStore';
 import { flush } from '../sync/syncEngine';
 import { requestLocationPermissions } from './permissions';
 
 export const BACKGROUND_LOCATION_TASK = 'noctowl-background-location';
+const deviationTracker = new RouteDeviationTracker();
 
 export interface LocationSample {
   lat: number;
@@ -79,13 +82,27 @@ export async function handleLocationSample(
     timestampIso,
   );
 
-  useTripStore.getState().setLatestLocation({
+  const locPoint = {
     lat: sample.lat,
     lon: sample.lon,
+    accuracy: sample.accuracy ?? null,
     speed: sample.speed ?? null,
     heading: sample.heading ?? null,
     timestamp: timestampIso,
-  });
+  };
+  useTripStore.getState().setLatestLocation(locPoint);
+
+  const tripState = useTripStore.getState();
+  const deviation = deviationTracker.processLocation(
+    locPoint,
+    tripState.activeTrip,
+    tripState.plannedRouteCoords,
+    sample.timestamp,
+  );
+  if (deviation) {
+    tripState.setActiveDeviation(deviation);
+    void useBotStore.getState().notifyRouteDeviation(deviation);
+  }
 
   try {
     await ingestLocation(tripId, {
@@ -131,6 +148,7 @@ export async function startTripTracking(tripId: string): Promise<void> {
 
 export async function stopTripTracking(): Promise<void> {
   activeTrackedTripId = null;
+  deviationTracker.reset();
   useTripStore.getState().setIsTracking(false);
 
   try {

@@ -1,11 +1,11 @@
 # Person 1 Full Project Audit
 
 **Original Audit Date:** 2026-12-03  
-**Last Updated:** 2026-12-03 (Post-P0-Fixes Verification Update)  
-**Branch:** `feat/inshra-auth-hardening` (HEAD `3159af7`, uncommitted working-tree changes present)  
+**Last Updated:** 2026-12-06 (Final Wind-Up: Safety Co-Pilot, Cross-Workspace Stabilization & Physical-Device Audit Update)  
+**Branch:** `feat/inshra-auth-hardening` (HEAD `c2e8fef`, wind-up updates prepared on top of committed P0/city-risk baseline)  
 **Repository:** `D:\Projects\NoctOwl`  
-**Scope:** All Person 1 (Backend + Infrastructure) responsibilities listed in the audit request, checked against the live repository state, including implementation and verification of the three Person 1 P0 backend fixes completed after the initial audit.  
-**Method:** Historical baseline audit findings (static repository inspection, read-only DB checks, Step 5 verification) preserved verbatim in substance and supplemented with post-P0 implementation edits (`notification.processor.ts`, `tracking.gateway.ts`, `.github/workflows/ci-cd.yml`, and regression specs), live `noctowl-postgres` rollback-only SQL check, YAML validation, API typecheck, full API unit suite, and targeted real-Redis API E2E runs. No commit or push was performed. No `apps/mobile/` or `apps/web/` files were modified during this Person 1 P0 update.
+**Scope:** Full project audit across Backend API & Infrastructure (Person 1 P0 baseline + Realtime mobile origin fix + LAN host binding), Admin Web Dashboard (`apps/web`), FastAPI AI Service (`apps/ai-service`), and Mobile Safety App (`apps/mobile`) including the five NoctOwl Safety Co-Pilot capabilities, chat-first Bot UI redesign, offline SQLite/queue/Socket.IO fixes, Android Debug APK build, and physical Redmi 13C 5G verification.  
+**Method:** Preserves historical 2026-12-03 baseline and post-P0 backend findings while updating the audit with direct 2026-12-05/2026-12-06 repository inspection, TypeScript/Nest/Jest test runs across API/Web/Mobile, Android `assembleDebug` build verification, live physical Redmi 13C 5G (`ADB_LIBUSB=1`) SQLite + Socket.IO + Metro runtime verification, and explicit recording of blocked checks (`ai-service` `pytest`, un-tapped HyperOS `INJECT_EVENTS` Bot interactions, missing work-division PDF).
 
 ## Evidence policy
 
@@ -23,7 +23,23 @@ The only PDF in the repository is `data/raw/chhatrapati-sambhajinagar/Road Accid
 
 ## Evidence collected
 
-### Latest post-P0 verification commands and results (2026-12-03, after all P0 edits)
+### Latest wind-up verification commands and results (2026-12-05 / 2026-12-06)
+
+| Check | Command | Result |
+| --- | --- | --- |
+| API typecheck | `cd apps/api; npx tsc --noEmit --incremental false` | exit `0` (`0` type errors) |
+| API production build | `cd apps/api; npm run build` (`nest build`) | exit `0` |
+| Full API unit tests | `cd apps/api; npm test -- --runInBand --silent` | **37 suites / 355 tests passed**, exit `0` (`15.067 s`) |
+| Web typecheck | `cd apps/web; npx tsc --noEmit` | exit `0` (`0` type errors) |
+| Web unit tests | `cd apps/web; npm test -- --watchAll=false` | **5 suites / 17 tests passed**, exit `0` (`2.901 s`) |
+| Mobile typecheck | `cd apps/mobile; npx tsc --noEmit` | exit `0` (`0` type errors) |
+| Full Mobile Jest tests | `cd apps/mobile; npm test -- --watchAll=false` | **23 suites / 149 tests passed**, exit `0` (`4.753 s`) |
+| Metro Android bundle | `GET http://127.0.0.1:8081/index.bundle?platform=android&dev=true&minify=false` | HTTP `200`, bundle size `6560815` bytes |
+| Android Debug APK build | Gradle `assembleDebug` (`apps/mobile/android`) | `app-debug.apk` built (`233,625,758` bytes) and installed (`Success`) on Redmi 13C 5G |
+| Physical Redmi 13C 5G runtime | `ADB_LIBUSB=1` device `5PXWCEXSO7UC7P7D` + local API `0.0.0.0:3000` + Metro | Live SQLite schema migrated (`retry_count`, `last_error`), terminal `COMPLETED->ACTIVE` sync item quarantined (`synced=-1`), Socket.IO expired-JWT rejection followed by automatic token refresh & `/tracking` connect |
+| AI service pytest | `cd apps/ai-service; python -m pytest` | **BLOCKED** — exit `1` (`No module named pytest` in active Python 3.11) |
+
+### Previous post-P0 verification commands and results (2026-12-03, committed in `c2e8fef`)
 
 | Check | Command | Result |
 | --- | --- | --- |
@@ -55,16 +71,16 @@ The only PDF in the repository is `data/raw/chhatrapati-sambhajinagar/Road Accid
 | Provenance idempotency | `node dist/city-risk/provenance/ingest-provenance.cli.js`                                                                                                                                                          | **13 SKIPPED / 0 completed / 0 failed / 0 upserts**; timestamps unchanged |
 | Hash verification      | `pypdf`/`Get-FileHash` + DB/registry comparison script                                                                                                                                                             | All 13 file hashes matched registry and DB values                         |
 
-### Locally blocked / unexecuted checks
+### Locally blocked / incomplete checks (2026-12-06 status)
 
 | Check | Status / Blocker |
 | --- | --- |
-| Web tests/typecheck/build | `apps/web/node_modules` absent (`Test-Path apps/web/node_modules` = `False`); `jest` and `tsc` are unavailable from that workspace |
-| Mobile tests/typecheck & APK/device testing | Out of scope for Person 1 P0 work (`apps/mobile/node_modules` is now present in the working tree from prior mobile work, but mobile suites were not executed in this Person 1 verification pass; EAS APK generation & physical-device testing remain externally blocked/unverified). **Backend unit and E2E tests do not verify APK generation or Android device behavior.** |
-| AI service pytest | Active Python environment lacked `fastapi` (`ModuleNotFoundError: No module named 'fastapi'` in initial audit; not re-run in this pass) |
-| Full API e2e suite | Only the two P0-affected API E2E suites (`notifications.controller.e2e-spec.ts`, `tracking.gateway.e2e-spec.ts`) were run in the post-P0 pass; remaining E2E suites (e.g., `auth`, `admin`, `trips`, `geofencing`, `redis-throttler`, `security`, `city-risk`) were not re-run post-P0 |
-| Post-P0 `npm run build` (`nest build`) | Not run after P0 edits because Windows sandbox blocks `rmdir` on `apps/api/dist` with `EPERM`; type safety post-P0 was verified via `npx tsc --noEmit --incremental false` |
-| End-to-end GitHub Actions CI (`backup-restore-test`) | Only local YAML parse + live `noctowl-postgres` rollback seed check ran locally; full `pg_dump`/`pg_restore` pipeline requires Linux `postgresql-client` in GitHub Actions |
+| AI service pytest | **BLOCKED** — `python -m pytest` exits `1` (`No module named pytest`) and active Python 3.11 lacked `fastapi` in earlier audit |
+| Automated touch walkthrough inside Redmi 13C 5G SafetyBot UI | **PARTIAL / BLOCKED** — Chat-First Co-Pilot bundle loaded on device (`device_check_copilot.png` / `bot_copilot_initial.png`), SQLite/Socket.IO fixes verified live, but HyperOS blocks `adb shell input tap` (`SecurityException: INJECT_EVENTS permission`), preventing unattended UI tap scripts across all interactive Co-Pilot sheets |
+| Web production `next build` | Not re-run during wind-up (`npx tsc --noEmit` exit `0` and `5/5` Jest suites / `17/17` tests passed) |
+| Full API E2E suite on latest commits | Historical real-Redis E2E runs (`2 suites / 16 tests` + `city-risk` `3/3`) passed in `c2e8fef` pass; full E2E suite (`auth`, `admin`, `trips`, `geofencing`, `redis-throttler`, `security`) was not re-run in this wind-up |
+| End-to-end GitHub Actions CI (`backup-restore-test`) | Local YAML parse + live `noctowl-postgres` rollback seed check passed in `c2e8fef`; full Linux `pg_dump`/`pg_restore` pipeline requires GitHub Actions Linux runner |
+| Team work-division PDF traceability | **BLOCKED** — authoritative team work-division PDF absent from workspace and local folders |
 
 ### Test residue and secret hygiene (preserved historical findings + update)
 
@@ -97,15 +113,15 @@ The only PDF in the repository is `data/raw/chhatrapati-sambhajinagar/Road Accid
 
 ## Classification summary
 
-| Status    | Baseline Count | Updated Count | Delta |
-| --------- | -------------: | ------------: | ----: |
-| COMPLETE  |              4 |             3 |    -1 |
-| PARTIAL   |             18 |            19 |    +1 |
-| MISSING   |              4 |             4 |     0 |
-| BLOCKED   |              4 |             4 |     0 |
-| **Total** |         **30** |        **30** | **0** |
+| Status    | Historical P0 Count | Updated 2026-12-06 Count | Delta |
+| --------- | ------------------: | -------------------------: | ----: |
+| COMPLETE  |                   3 |                          6 |    +3 |
+| PARTIAL   |                  19 |                         18 |    -1 |
+| MISSING   |                   4 |                          4 |     0 |
+| BLOCKED   |                   4 |                          2 |    -2 |
+| **Total** |              **30** |                     **30** | **0** |
 
-*(Note: `#28 API build and typecheck` moved from `COMPLETE` to `PARTIAL` strictly because `npm run build` (`nest build`) has not been re-run after the P0 TypeScript edits due to the Windows sandbox `EPERM` on `apps/api/dist`, whereas `npx tsc --noEmit --incremental false` passed exit `0` after the final edit. `#4`, `#11`, `#16`, `#22`, `#23`, `#24` received updated verification/fix evidence while keeping their strict classification criteria.)*
+*(Note: In the 2026-12-06 wind-up pass, `#23 API unit tests` updated to `37/355`, `#28 API build and typecheck` moved to **COMPLETE** after both `npx tsc --noEmit --incremental false` and `npm run build` passed exit `0`, `#25 Web tests/typecheck/build` moved from `BLOCKED` to **PARTIAL** after installing/verifying `5 suites / 17 tests` + `tsc`, and `#26 Mobile tests, typecheck & device verification` moved from `BLOCKED` to **PARTIAL** after `tsc`, `23 suites / 149 tests`, Metro `200`, `assembleDebug`, and live Redmi 13C 5G runtime checks passed while unattended touch injection remained HyperOS-blocked; see §4.11 and §4.12.)*
 
 ## Full responsibility matrix
 
@@ -114,7 +130,7 @@ The only PDF in the repository is `data/raw/chhatrapati-sambhajinagar/Road Accid
 |   1 | Original team work-division PDF traceability                                  | **BLOCKED**  | Repository/local PDF searches; only source-data PDF present                                                                                                  | No work-division PDF found; task list taken from audit request and repo docs                                                                    |
 |   2 | Backend API surface (trips, tracking, routing, geofencing, sync, maps, users) | **PARTIAL**  | `apps/api/src/{trips,tracking,routing,geofencing,sync,maps,users}/`; latest API unit run 37/354                                                              | Unbounded lists, racy status/geofence transitions, client-supplied geofence coordinates trusted; see §4.1                                       |
 |   3 | Authentication (OTP, JWT, refresh, user state)                                | **PARTIAL**  | `apps/api/src/auth/*`; auth specs passed in 37/354 unit run                                                                                                  | SMS silently no-ops while OTP request reports success; see §4.2                                                                                 |
-|   4 | Authorization guards, roles, ownership checks                                 | **PARTIAL**  | `JwtAuthGuard`, `RolesGuard`, `TrackingGateway` CORS + `terminateUserSockets()` fixes; `tracking.gateway.spec.ts` + real-Redis `tracking.gateway.e2e-spec.ts` | **P0-2 FIXED** (`terminateUserSockets` shapes & CORS whitelist); remaining: no global `APP_GUARD`, `trip:leave` ownership, no guardian observer  |
+|   4 | Authorization guards, roles, ownership checks                                 | **PARTIAL**  | `JwtAuthGuard`, `RolesGuard`, `TrackingGateway` CORS/Origin + same-host WS check + `terminateUserSockets()` fixes; `tracking.gateway.spec.ts` + real-Redis E2E | **P0-2 + WS mobile origin check FIXED** (`terminateUserSockets` shapes & `ALLOW` same-host mobile WS origin); remaining: no global `APP_GUARD`, `trip:leave` ownership, no guardian observer |
 |   5 | Admin users/trips/analytics/CSV export                                        | **PARTIAL**  | `apps/api/src/admin/*`; admin unit specs in 37/354 run                                                                                                       | CSV formula injection, unbounded queries/export, force-end does not notify/broadcast; see §4.3                                                  |
 |   6 | Guardian functionality                                                        | **MISSING**  | No `GuardianLink` model, role, route, service, or spec; only `EmergencyContact` exists                                                                       | No consent/link/revocation/observer access; see §4.4                                                                                            |
 |   7 | City Risk Engine and `INSUFFICIENT_DATA` behavior                             | **COMPLETE** | `apps/api/src/city-risk/{city-risk.controller.ts,city-risk-engine.service.ts,city-risk.service.ts}`; unit specs in 37/354 run; Step 5 e2e (3/3) & DB check   | Calculated risk is intentionally unavailable by design; see §4.5                                                                                |
@@ -124,7 +140,7 @@ The only PDF in the repository is `data/raw/chhatrapati-sambhajinagar/Road Accid
 |  11 | FCM push notifications                                                        | **PARTIAL**  | `apps/api/src/notifications/*`; P0-1 per-recipient outcomes, partial=`SENT`, retry preservation; `notification.processor.spec.ts` + real-Redis notifications e2e | **P0-1 FIXED** (partial delivery & retry semantics); remaining: no client-side mobile FCM token SDK / refresh (`ContactsScreen.tsx` manual entry) |
 |  12 | FastAPI service and NestJS proxy integration                                  | **PARTIAL**  | `apps/ai-service/app/*`, `apps/api/src/ai/*`, `AI_SERVICE_URL` in compose; `ai.service.spec.ts` in 37/354 run                                                | Local pytest blocked by missing `fastapi`; heuristic scorer, no fallback, no model version; see §4.7                                            |
 |  13 | Offline ML model / on-device inference                                        | **MISSING**  | No `.tflite/.onnx/.pt/.pkl/.joblib/.h5` artifacts or ML runtime dependency found                                                                             | Deterministic FastAPI rules only; see §4.8                                                                                                      |
-|  14 | Mobile offline queue/sync (adjacent, non-ML)                                  | **PARTIAL**  | `apps/mobile/src/db/{schema.ts,queue.ts}`, `apps/mobile/src/sync/syncEngine.ts`                                                                              | Mobile suite not run in Person 1 pass; queue IDs use `Math.random()`; backend tests do not validate APK/device; see §4.8                        |
+|  14 | Mobile offline queue/sync (adjacent, non-ML)                                  | **PARTIAL**  | `apps/mobile/src/db/{schema.ts,migrations.ts,queue.ts,queue.spec.ts}`, `apps/mobile/src/sync/{syncEngine.ts,syncEngine.spec.ts}`; live SQLite test on Redmi 13C 5G | **FIXED** stale `COMPLETED->ACTIVE` replay via `retry_count`/`last_error` terminal quarantine (`synced=-1`); historical `Math.random()` queue IDs remain; see §4.8 & §4.12 |
 |  15 | Docker Compose stack                                                          | **PARTIAL**  | `docker-compose.yml`, `docker-compose.dev.yml`, `docker-compose.prod.yml`, `start.sh`                                                                        | Full stack not started in this audit; prod edge/TLS undefined; see §4.9                                                                         |
 |  16 | PostgreSQL / PostGIS / Prisma migrations                                      | **PARTIAL**  | `apps/api/prisma/schema.prisma`, 7 migration directories, `infrastructure/database/init.sql`; live `BEGIN/ROLLBACK` CI seed SQL passed                        | **P0-3 FIXED** in CI workflow; local DB test user residue remains; Linux CI restore pipeline not yet executed in GitHub Actions; see §4.9       |
 |  17 | Redis config, throttling, BullMQ queues                                       | **PARTIAL**  | `apps/api/src/redis/*`, `app.module.ts`, `notifications.module.ts`; Redis specs in 37/354; real Redis used in 2 E2E suites (16 tests) + Step 5 city-risk e2e | Full E2E suite (incl. `redis-throttler.e2e-spec.ts`) not run post-P0; see §4.9                                                                  |
@@ -133,12 +149,12 @@ The only PDF in the repository is `data/raw/chhatrapati-sambhajinagar/Road Accid
 |  20 | Monitoring (Prometheus, Grafana, Sentry, OTEL)                                | **PARTIAL**  | `apps/api/src/metrics/*`, `instrument.ts`, `otel.ts`, `infrastructure/observability/*`, `.github/workflows/ci-cd.yml`                                        | No alert rules/Alertmanager; limited scrape targets; `/metrics` public; `req.path` cardinality risk; see §4.10                                  |
 |  21 | Logging (Winston, Loki, Promtail)                                             | **PARTIAL**  | `apps/api/src/logger/winston.logger.ts`, `loki.yml`, `promtail.yml`, `docs/runbooks/incident-response.md`                                                    | Promtail static `service=ai-service` label misattributes Docker logs; see §4.10                                                                 |
 |  22 | CI/CD                                                                         | **PARTIAL**  | `.github/workflows/ci-cd.yml` (`Trip` columns fixed + `js-yaml` valid) and 4 other workflows; Trivy gate and deploy job                                     | No E2E job in CI; GitHub Actions `backup-restore-test` not yet triggered remotely; DAST/load manual/signal-only; see §4.10                      |
-|  23 | API unit tests and coverage policy                                            | **COMPLETE** | Executed **37 suites / 354 tests passed** (`cd apps/api; npm test -- --runInBand --silent`); `apps/api/jest.config.js:26-33` sets 80% thresholds             | Coverage percentage itself was not measured in this run; see §4.11                                                                              |
-|  24 | API e2e tests                                                                 | **PARTIAL**  | Post-P0 real-Redis E2E: **2 suites / 16 tests passed** (`notifications.controller.e2e-spec.ts`, `tracking.gateway.e2e-spec.ts`); Step 5 `city-risk` 3/3       | Full E2E suite not executed post-P0; CI does not run E2E; see §4.11                                                                             |
-|  25 | Web tests, typecheck, build                                                   | **BLOCKED**  | `apps/web/package.json` scripts and test files exist                                                                                                         | `apps/web/node_modules` absent (`False`); local `jest`/`tsc` unavailable; see §4.11                                                             |
-|  26 | Mobile tests, typecheck & APK/device verification                             | **BLOCKED**  | `apps/mobile/package.json`, `node_modules` present (`True`)                                                                                                  | Not run in Person 1 backend pass; EAS APK generation & physical-device testing externally blocked/incomplete (never inferred from API tests)    |
-|  27 | AI service pytest suite                                                       | **BLOCKED**  | `apps/ai-service/tests/{test_risk.py,test_metrics.py,conftest.py}`                                                                                           | Active Python lacks `fastapi` (`ModuleNotFoundError`); not re-run here; see §4.11                                                               |
-|  28 | API build and typecheck                                                       | **PARTIAL**  | Post-P0 `npx tsc --noEmit --incremental false` exit `0`; baseline `npm run build` exit `0` pre-P0                                                            | Post-P0 `npm run build` (`nest build`) not re-run due to Windows sandbox `EPERM` on `apps/api/dist`; see §4.11                                  |
+|  23 | API unit tests and coverage policy                                            | **COMPLETE** | Executed **37 suites / 355 tests passed** (`cd apps/api; npm test -- --runInBand --silent`); `apps/api/jest.config.js:26-33` sets 80% thresholds             | Coverage percentage itself was not measured in this run; see §4.11                                                                              |
+|  24 | API e2e tests                                                                 | **PARTIAL**  | Post-P0 real-Redis E2E (`c2e8fef`): **2 suites / 16 tests passed** (`notifications.controller.e2e-spec.ts`, `tracking.gateway.e2e-spec.ts`); Step 5 `city-risk` 3/3 | Full E2E suite was not re-run in wind-up; CI does not run E2E; see §4.11                                                                       |
+|  25 | Web tests, typecheck, build                                                   | **PARTIAL**  | `apps/web`: `npx tsc --noEmit` exit `0` + **5 suites / 17 tests passed** (`api.spec.ts` incl. OTP `requestId` flow)                                          | `next build` not run during wind-up; OTP auth UI alignment (`login/page.tsx`, `use-auth.ts`, `api.ts`) verified via unit spec; see §4.11        |
+|  26 | Mobile tests, typecheck & APK/device verification                             | **PARTIAL**  | `apps/mobile`: `npx tsc --noEmit` exit `0`, **23 suites / 149 tests passed**, Metro `200`, `assembleDebug` APK (`233,625,758` bytes), Redmi 13C 5G live DB/WS   | Full interactive UI tap sweep across all Co-Pilot drawers blocked by HyperOS `INJECT_EVENTS` restriction; see §4.11 & §4.12                     |
+|  27 | AI service pytest suite                                                       | **BLOCKED**  | `apps/ai-service/tests/{test_risk.py,test_metrics.py,conftest.py}`                                                                                           | `python -m pytest` exits `1` (`No module named pytest` in active Python 3.11); see §4.11                                                       |
+|  28 | API build and typecheck                                                       | **COMPLETE** | `cd apps/api`: `npx tsc --noEmit --incremental false` exit `0` and `npm run build` (`nest build`) exit `0`                                                   | Verified after latest `tracking.gateway.ts` and `main.ts` changes; see §4.11                                                                   |
 |  29 | Documentation and runbooks                                                    | **PARTIAL**  | `README.md`, `AGENTS.md`, `docs/CITY_RISK_ENGINE.md`, `docs/PERSON_1_P0_FIXES_REPORT.md`, `docs/runbooks/*`, `docs/architecture/*`                           | No work-division PDF; CKB/escalations undocumented; doc drift in older notes; see §4.11                                                         |
 |  30 | Local dev DB test residue handling                                            | **PARTIAL**  | Baseline `User` count 224 → 229; post-P0 E2E uses local DB test helpers; CI SQL check used `BEGIN/ROLLBACK`                                                  | Test-created DB users remain from `test-app.ts`; Postgres password rotation still recommended                                                   |
 
@@ -318,27 +334,47 @@ CI/CD: `.github/workflows/ci-cd.yml` runs API build+unit, Web typecheck/lint/tes
 
 ### 4.11 Tests, build, and documentation — COMPLETE / PARTIAL / BLOCKED
 
-Tests:
+Tests (latest 2026-12-06 counts):
 
-- API unit: **COMPLETE** — **37 suites / 354 tests passed** post-P0 (`cd apps/api; npm test -- --runInBand --silent`); `apps/api/jest.config.js:26-33` enforces 80% global branches/functions/lines/statements. Coverage percentage itself was not measured.
-- API e2e: **PARTIAL** — Post-P0 real-Redis E2E for P0-affected suites passed (**2 suites / 16 tests passed**: `notifications.controller.e2e-spec.ts` + `tracking.gateway.e2e-spec.ts`), plus historical Step 5 `city-risk.controller.e2e-spec.ts` (**3 tests passed**). Remaining E2E suites were not run post-P0, and CI does not run E2E.
-- Web: **BLOCKED** — `apps/web/node_modules` absent (`Test-Path` = `False`); local `jest`/`tsc` unavailable.
-- Mobile / APK / physical device: **BLOCKED (in Person 1 scope)** — `apps/mobile/node_modules` is present (`Test-Path` = `True`), but mobile tests/typecheck were not run in this Person 1 backend pass, and EAS APK generation / physical Android device testing remain externally incomplete/blocked. **Passing backend tests do not constitute APK or device verification.**
-- AI: **BLOCKED** — pytest collection failed in historical audit because `fastapi` is missing in the active Python environment (not re-run here).
+- API unit: **COMPLETE** — **37 suites / 355 tests passed** (`cd apps/api; npm test -- --runInBand --silent`, `15.067 s`); `apps/api/jest.config.js:26-33` enforces 80% global branches/functions/lines/statements. Coverage percentage itself was not measured.
+- API e2e: **PARTIAL** — Real-Redis E2E suites (`notifications.controller.e2e-spec.ts` + `tracking.gateway.e2e-spec.ts`, **2 suites / 16 tests passed**, plus historical `city-risk.controller.e2e-spec.ts` **3 tests passed**) verified in `c2e8fef`. Remaining E2E suites were not re-run during wind-up, and CI does not run E2E.
+- Web (`apps/web`): **PARTIAL** — `npx tsc --noEmit` exit `0` and **5 suites / 17 tests passed** (`npm test -- --watchAll=false`, `2.901 s`), including `api.spec.ts` OTP `requestId` flow coverage. `next build` was not executed during wind-up.
+- Mobile / APK / physical device: **PARTIAL** — `npx tsc --noEmit` exit `0`, **23 suites / 149 tests passed** (`4.753 s`), Metro Android bundle served HTTP `200` (`6560815` bytes), Gradle `assembleDebug` APK built (`233,625,758` bytes) and installed on Redmi 13C 5G (`5PXWCEXSO7UC7P7D`), and live SQLite + Socket.IO token-refresh fixes verified on-device; unattended `adb shell input tap` UI walkthrough blocked by HyperOS `INJECT_EVENTS` permission restriction.
+- AI (`apps/ai-service`): **BLOCKED** — `python -m pytest` exits `1` (`No module named pytest`) in active Python 3.11.
 
 Build / Typecheck:
 
-- API typecheck: **COMPLETE** — `cd apps/api; npx tsc --noEmit --incremental false` exited `0` post-P0.
-- API build (`npm run build`): **PARTIAL** — exited `0` in baseline audit prior to P0 edits, not re-run post-P0 because Windows sandbox fails on `rmdir apps/api/dist` with `EPERM`.
-- Web/mobile build/typecheck: **BLOCKED** (web missing `node_modules`; mobile unexecuted/APK blocked).
+- API typecheck & build: **COMPLETE** — `cd apps/api; npx tsc --noEmit --incremental false` exited `0` and `npm run build` (`nest build`) exited `0`.
+- Web typecheck: **COMPLETE** — `cd apps/web; npx tsc --noEmit` exited `0` (`next build` unexecuted).
+- Mobile typecheck & Android debug build: **COMPLETE** — `cd apps/mobile; npx tsc --noEmit` exited `0` and Gradle `assembleDebug` built `app-debug.apk`.
 
-Documentation: **PARTIAL**. Present: `README.md`, `AGENTS.md`, `docs/CITY_RISK_ENGINE.md`, `docs/PERSON_1_P0_FIXES_REPORT.md`, `docs/runbooks/{backup-restore.md,incident-response.md,production-checklist.md,opencode-ci.md}`, `docs/architecture/multi-region.md`, `docs/migration/managed-services.md`, `data/reports/*`, `.planning/codebase/{ARCHITECTURE.md,CONCERNS.md,INTEGRATIONS.md,STACK.md}`. Missing: original work-division PDF, CKB/escalation docs, and some pre-existing drift in older notes.
+Documentation: **PARTIAL**. Present: `README.md`, `AGENTS.md`, `docs/CITY_RISK_ENGINE.md`, `docs/PERSON_1_P0_FIXES_REPORT.md`, `docs/PERSON_1_FULL_PROJECT_AUDIT.md`, `docs/NOCTOWL_BOT_IMPLEMENTATION.md`, `docs/NOCTOWL_BOT_FINAL_TEST_REPORT.md`, `docs/NOCTOWL_BOT_PRODUCTION_READINESS.md`, `docs/runbooks/{backup-restore.md,incident-response.md,production-checklist.md,opencode-ci.md}`, `docs/architecture/multi-region.md`, `docs/migration/managed-services.md`, `data/reports/*`, `.planning/codebase/{ARCHITECTURE.md,CONCERNS.md,INTEGRATIONS.md,STACK.md}`. Missing: original work-division PDF and CKB/escalation product docs.
+
+### 4.12 Mobile App, Offline Sync Fixes & Five Safety Co-Pilot Capabilities — PARTIAL
+
+Recent mobile and cross-stack updates (implemented and verified up to unit/typecheck/APK/device runtime):
+
+- **Chat-First NoctOwl Safety Bot & Theme System (`apps/mobile`):**
+  - **Implemented:** `apps/mobile/src/screens/SafetyBotScreen.tsx`, `apps/mobile/src/components/BotAvatar.tsx`, `apps/mobile/src/components/bot/{botTheme.ts,botTheme.spec.ts,SafetyAiOrb.tsx,SafetyAssistantCards.tsx,SafetyCommandDeck.tsx}`, `apps/mobile/App.tsx`, `apps/mobile/app.json`, `apps/mobile/plugins/withNoctOwlIntentQueries.js`.
+  - Redesigned from an oversized dashboard into a Chat-First Personal Safety Co-Pilot (compact top header + animated `SafetyAiOrb`, primary `FlatList` conversation area with suggested prompts when empty, expandable Safety Tools drawer for Journey Guardian, Silent Guardian, Escape Planner, Emergency SOS, and Risk Intelligence, and bottom composer).
+  - Visual loading confirmed on Redmi 13C 5G (`device_check_copilot.png`, `bot_copilot_initial.png`); unit theme checks (`botTheme.spec.ts`) and full suite pass. Multi-turn touch interactions across the phone drawer remain **Partial** due to HyperOS `INJECT_EVENTS` restriction blocking automated taps.
+- **Five Flagship Safety Co-Pilot Capabilities (`apps/mobile/src/bot/*`, `apps/mobile/src/store/*`):**
+  1. **Complete Journey Intelligence Planner (`journeyPlanner.ts`, `journeyPlanner.spec.ts`):** Conversational end-to-end journey planning with multiple route/transport alternatives, departure time, stops/transfers, ETA, safe-haven discovery, feasibility checks, and check-in/contingency prompts without fabricating route scores. **Status: Implemented & Unit-Verified (mocked backend/API calls in Jest).**
+  2. **Conversational Dynamic Replanning (`conversationEngine.ts`, `contextManager.ts`, `responseGenerator.ts`, `intentEngine.spec.ts`, `botStore.ts`, `botStore.spec.ts`):** Natural-language journey modifications preserving trip context/preferences, recalculating plans/ETAs, explaining changes, and handling multi-stop/return trips. **Status: Implemented & Unit-Verified.**
+  3. **Personal Safety Twin (`personalSafetyTwin.ts`, `personalSafetyTwin.spec.ts`, `safetyMemory.ts`):** Opt-in local-first SQLite learning of journey preferences and familiar patterns, deviation detection on sufficient history while guarding sparse/noisy data, plus explicit learning disable/data-deletion controls. **Status: Implemented & Unit-Verified.**
+  4. **Evidence-Aware Route Intelligence (`riskIntelligence.ts`, `riskIntelligence.spec.ts`):** Explains why a route is recommended with evidence source citations, freshness, data coverage/uncertainty badges, strict separation between verified facts and inferred signals, never equates missing data with safety/danger, and never invents numeric risk scores. **Status: Implemented & Unit-Verified.**
+  5. **What-if Safety Simulator (`safetySimulator.ts`, `safetySimulator.spec.ts`, `SafetyAssistantCards.tsx`):** Non-destructive contingency rehearsal for network loss, low battery, road blockage, and missed check-ins using simulation mode so real emergency SOS alerts are never sent. **Status: Implemented & Unit-Verified.**
+- **Offline Queue Quarantine, Auth Refresh & Realtime Origin Hardening (`apps/mobile`, `apps/api`, `apps/web`):**
+  - **Implemented & Verified on Redmi 13C 5G:** `apps/mobile/src/db/{schema.ts,migrations.ts,queue.ts,queue.spec.ts}` and `apps/mobile/src/sync/{syncEngine.ts,syncEngine.spec.ts}` add `retry_count` and `last_error` columns, isolating terminal backend errors (such as stale `COMPLETED -> ACTIVE` transitions) at `synced = -1` without losing valid pending items. Live phone DB inspection confirmed migration and quarantine of stuck item `9f568cb6-5d07-4424-9e8c-645eeb9ed2d9` (`last_error='Invalid trip status transition from COMPLETED to ACTIVE'`).
+  - **Implemented & Verified Live:** `apps/mobile/src/api/client.ts` & `apps/mobile/src/realtime/{socketClient.ts,socketClient.spec.ts}` refresh expired hydrated access tokens cleanly on Socket.IO auth failure (`connect_error` -> refresh -> reconnect, observed in live API + Metro logs). `apps/api/src/realtime/{tracking.gateway.ts,tracking.gateway.spec.ts}` permits same-host mobile WebSocket `Origin` headers while continuing to reject foreign browser origins; `apps/api/src/main.ts` binds `0.0.0.0` for LAN physical-device testing.
+  - **Web OTP Hardening Sync:** `apps/web/src/{app/login/page.tsx,hooks/use-auth.ts,lib/api.ts,lib/api.spec.ts,types/admin.ts}` aligned web login with backend OTP `requestId` + Zod/Axios error handling (verified by Web `5/5` Jest suites and `tsc`).
 
 ## 5. Commit history (actual git repository commits)
 
-Verified via `git branch --show-current` (`feat/inshra-auth-hardening`) and `git log -n 20 --oneline`. **No new commits or pushes were made after `3159af7`; all P0 fixes and prior feature work currently reside in the uncommitted working tree.**
+Verified via `git branch --show-current` (`feat/inshra-auth-hardening`) and recent commit history. `c2e8fef` committed the Person 1 P0 hardening and city risk provenance work; final Safety Co-Pilot, mobile stabilization, Web OTP alignment, and this project audit update are prepared for the wind-up commit `feat: complete NoctOwl safety co-pilot and project audit`.
 
 ```text
+c2e8fef feat(api,infra): harden auth, FCM/socket/CI, and add city risk provenance
 3159af7 docs: map existing codebase
 2e1d611 feat: add single-command launcher (start.sh) and update mobile config for LAN dev
 be6b496 feat(opencode): add advanced commands with shell injection for status, debug and review (M18)
@@ -370,16 +406,17 @@ fd0b330 chore(ops): add Loki retention and Dependabot automation
    - Product features marked **MISSING**: Guardian linking/consent/observer role (`#6`), City Knowledge Base (`#9`), Escalations (`#10`), Offline ML model (`#13`).
    - High/medium backend gaps: SMS silent no-op when unconfigured (`sms.service.ts`), global `APP_GUARD` & `trip:leave` ownership (`tracking.gateway.ts`), CSV formula injection & unbounded exports (`admin-analytics.service.ts`), admin force-end notification (`admin-trips.service.ts`), racy trip/geofence/contact state transitions, unbounded lists & `@ArrayMaxSize` missing on sync DTO, client-side FCM token SDK acquisition/refresh.
    - Infra & observability gaps: Promtail static `service=ai-service` label, `/metrics` `req.path` cardinality, Prometheus alerting rules/targets, backup loop runtime `minio-client` install & fallback password, MinIO Chainguard healthcheck portability, Valhalla routing tiles & runtime test, TLS/nginx prod edge wiring.
-5. **Web, AI, and Mobile/Device checks (externally blocked / separate scope):**
-   - Web (`#25`) blocked by missing `apps/web/node_modules`.
-   - AI pytest (`#27`) blocked by missing `fastapi` in active Python env.
-   - Mobile APK generation & real-device testing (`#26`) remain blocked/unverified pending EAS project authorization and physical Android testing — **backend verification does not test mobile/APK features**.
+5. **Web, AI, and Mobile/Device checks (partially resolved, remaining gaps):**
+   - Web (`#25`) now passes `tsc` (`0`) and Jest (`5/5` suites / `17/17` tests), with only `next build` left unexecuted during wind-up.
+   - AI pytest (`#27`) remains **BLOCKED** by missing `pytest` / `fastapi` in the active Python 3.11 environment.
+   - Mobile (`#26`) passes `tsc` (`0`), Jest (`23/23` suites / `149/149` tests), Metro `200`, Gradle `assembleDebug` APK build, and Redmi 13C 5G live SQLite/Socket.IO runtime checks; manual interactive Redmi touch QA across all 5 Co-Pilot sheets & EAS production signing remain open (`adb shell input tap` blocked by HyperOS `INJECT_EVENTS`).
 6. **Database hygiene & secret rotation:**
    - Clean up/isolate local E2E test-user residue (224 → 229 baseline + subsequent E2E runs).
    - Rotate the local dev `POSTGRES_PASSWORD` that was transiently printed during Step 4 diagnostic output.
 
 ## 7. Final verification summary
 
-- **P0 scope status:** All three targeted P0 backend fixes (FCM `NotificationProcessor` partial-delivery & BullMQ retry handling, `TrackingGateway` multi-shape socket termination & `getCorsWhitelist()` CORS hardening, and `.github/workflows/ci-cd.yml` `"Trip"` SQL seed column fix) are implemented and verified by API TypeScript typecheck (exit `0`), full API unit tests (**37 suites / 354 tests passed**), real-Redis affected E2E tests (**2 suites / 16 tests passed**), `js-yaml` workflow validation, and a live Postgres `BEGIN; ... ROLLBACK;` seed test (`{ userRows: 1, tripRows: 1 }`).
-- **Overall Person 1 status:** Substantially implemented (**3 COMPLETE**, **19 PARTIAL**, **4 MISSING**, **4 BLOCKED** out of 30 tracked areas). No task was marked COMPLETE without current verification evidence matching latest code. Mobile APK/physical-device tests, Web tests/build, AI pytest, GitHub Actions CI execution, and the missing work-division PDF remain open or blocked.
-- **Git state:** Working tree remains uncommitted on `feat/inshra-auth-hardening` (`HEAD` `3159af7`); no commits or pushes were performed.
+- **P0 + Realtime/Auth Stabilization Status:** All targeted P0 backend fixes (FCM `NotificationProcessor` partial delivery & BullMQ retry handling, `TrackingGateway` multi-shape socket termination & `getCorsWhitelist()` CORS hardening + same-host mobile WebSocket `Origin` support, and `.github/workflows/ci-cd.yml` `"Trip"` SQL seed column fix) are committed/implemented and verified via API `npx tsc --noEmit --incremental false` (exit `0`), `npm run build` (exit `0`), and full API unit tests (**37 suites / 355 tests passed**).
+- **Web, Mobile & Safety Co-Pilot Status:** Web Admin (`5 suites / 17 tests passed`, `tsc` exit `0`) and Mobile (`23 suites / 149 tests passed`, `tsc` exit `0`, Metro Android bundle `200`, Gradle `assembleDebug` APK built & installed) pass all executed automated checks. On the physical Redmi 13C 5G (`5PXWCEXSO7UC7P7D`), SQLite dead-letter sync quarantine, Socket.IO expired-JWT refresh/reconnect, and initial Chat-First Co-Pilot bundle rendering were verified live; automated UI tap walkthroughs inside SafetyBot remain blocked by HyperOS `INJECT_EVENTS` permission restrictions.
+- **Overall Tracked Audit Classification:** **6 COMPLETE**, **18 PARTIAL**, **4 MISSING**, **2 BLOCKED** out of 30 tracked areas. `apps/ai-service` `pytest` (`No module named pytest` in Python 3.11) and the original team work-division PDF remain **BLOCKED**; remaining E2E suites, Web `next build`, GitHub Actions `backup-restore-test` execution, and manual Redmi touch QA across all 5 Co-Pilot sheets remain **Partial / Pending**.
+- **Git & Release Hygiene:** Wind-up changes are reviewed for secrets (`.env`, `apps/mobile/.env`, `apps/mobile/android/` remain gitignored/untracked) and prepared on `feat/inshra-auth-hardening` for commit `feat: complete NoctOwl safety co-pilot and project audit` and push to `origin`.

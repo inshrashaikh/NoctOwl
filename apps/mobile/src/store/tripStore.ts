@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import type { LatLon } from '../bot/routeDeviation';
+import type { RouteDeviationEvent } from '../bot/types';
 
 export type TripStatus = 'PLANNED' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 
@@ -18,6 +20,7 @@ export interface TripSummary {
 export interface MapLocationPoint {
   lat: number;
   lon: number;
+  accuracy?: number | null;
   speed?: number | null;
   heading?: number | null;
   timestamp: string;
@@ -54,6 +57,8 @@ export interface TripState {
   safeZones: SafeZoneItem[];
   lastGeofenceEvent: GeofenceBroadcastEvent | null;
   isTracking: boolean;
+  plannedRouteCoords: LatLon[];
+  activeDeviation: RouteDeviationEvent | null;
   setTrips: (trips: TripSummary[]) => void;
   setActiveTrip: (trip: TripSummary | null) => void;
   setLatestLocation: (loc: MapLocationPoint) => void;
@@ -61,6 +66,9 @@ export interface TripState {
   setSafeZones: (zones: SafeZoneItem[]) => void;
   setLastGeofenceEvent: (event: GeofenceBroadcastEvent | null) => void;
   setIsTracking: (isTracking: boolean) => void;
+  setPlannedRouteCoords: (coords: LatLon[]) => void;
+  setActiveDeviation: (deviation: RouteDeviationEvent | null) => void;
+  acknowledgeDeviation: () => void;
 }
 
 export const useTripStore = create<TripState>((set) => ({
@@ -71,6 +79,8 @@ export const useTripStore = create<TripState>((set) => ({
   safeZones: [],
   lastGeofenceEvent: null,
   isTracking: false,
+  plannedRouteCoords: [],
+  activeDeviation: null,
 
   setTrips: (trips) => set({ trips }),
   setActiveTrip: (activeTrip) => set({ activeTrip }),
@@ -83,4 +93,12 @@ export const useTripStore = create<TripState>((set) => ({
   setSafeZones: (safeZones) => set({ safeZones }),
   setLastGeofenceEvent: (lastGeofenceEvent) => set({ lastGeofenceEvent }),
   setIsTracking: (isTracking) => set({ isTracking }),
+  setPlannedRouteCoords: (plannedRouteCoords) => set({ plannedRouteCoords }),
+  setActiveDeviation: (activeDeviation) => set({ activeDeviation }),
+  acknowledgeDeviation: () =>
+    set((state) => ({
+      activeDeviation: state.activeDeviation
+        ? { ...state.activeDeviation, acknowledged: true }
+        : null,
+    })),
 }));

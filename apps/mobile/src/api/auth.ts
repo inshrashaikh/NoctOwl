@@ -24,13 +24,14 @@ export async function requestOtp(phone: string): Promise<{ requestId: string }> 
 export async function verifyOtp(
   phone: string,
   otp: string,
+  requestId: string,
 ): Promise<{ accessToken: string; refreshToken: string; userId: string }> {
   try {
     const res = await apiClient.post<{
       accessToken: string;
       refreshToken: string;
       userId: string;
-    }>('/auth/otp/verify', { phone, otp });
+    }>('/auth/otp/verify', { phone, otp, requestId });
     return res.data;
   } catch (error: unknown) {
     console.error('verifyOtp failed:', error);

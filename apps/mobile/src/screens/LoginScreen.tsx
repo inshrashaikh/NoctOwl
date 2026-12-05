@@ -14,6 +14,7 @@ import { useAuthStore } from '../store/authStore';
 export function LoginScreen(): React.JSX.Element {
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
+  const [requestId, setRequestId] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [loading, setLoading] = useState(false);
   const setAuth = useAuthStore((state) => state.setAuth);
@@ -25,7 +26,8 @@ export function LoginScreen(): React.JSX.Element {
     }
     setLoading(true);
     try {
-      await requestOtp(phone.trim());
+      const res = await requestOtp(phone.trim());
+      setRequestId(res.requestId);
       setOtpSent(true);
     } catch {
       Alert.alert('Error', 'Unable to send OTP. Check API connectivity.');
@@ -41,7 +43,7 @@ export function LoginScreen(): React.JSX.Element {
     }
     setLoading(true);
     try {
-      const result = await verifyOtp(phone.trim(), otp.trim());
+      const result = await verifyOtp(phone.trim(), otp.trim(), requestId);
       await setAuth({
         accessToken: result.accessToken,
         refreshToken: result.refreshToken,

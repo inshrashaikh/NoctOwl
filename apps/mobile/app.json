@@ -36,7 +36,9 @@
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_LOCATION",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "RECORD_AUDIO",
+        "android.permission.RECORD_AUDIO"
       ],
       "package": "com.mustafa_khan.noctowl"
     },
@@ -51,7 +53,19 @@
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true
         }
-      ]
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "NoctOwl Bot uses your microphone for offline voice safety commands.",
+          "speechRecognitionPermission": "NoctOwl Bot uses on-device speech recognition to understand safety commands.",
+          "androidSpeechServicePackages": [
+            "com.google.android.as",
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ],
+      "./plugins/withNoctOwlIntentQueries"
     ],
     "extra": {
       "eas": {

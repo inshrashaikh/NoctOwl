@@ -636,6 +636,31 @@ describe('TrackingGateway', () => {
       expect(client.disconnect).toHaveBeenCalledWith(true);
       expect(jwtService.verifyAsync).not.toHaveBeenCalled();
     });
+
+    it('allows same-host Origin header sent by mobile WebSocket clients', async () => {
+      delete process.env.CORS_ORIGINS;
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: 'user-1',
+        typ: ACCESS_TOKEN_TYPE,
+        role: Role.USER,
+        ver: 2,
+      });
+      const client = {
+        ...createMockSocket('valid.jwt.token'),
+        handshake: {
+          auth: { token: 'valid.jwt.token' },
+          headers: {
+            origin: 'http://10.148.143.193:3000',
+            host: '10.148.143.193:3000',
+          },
+        },
+      } as unknown as Socket;
+
+      await gateway.handleConnection(client);
+
+      expect(jwtService.verifyAsync).toHaveBeenCalled();
+      expect(client.disconnect).not.toHaveBeenCalled();
+    });
   });
 
   describe('broadcastLocation', () => {

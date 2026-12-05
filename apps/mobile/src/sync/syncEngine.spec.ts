@@ -1,7 +1,13 @@
 import NetInfo from '@react-native-community/netinfo';
 import { AppState } from 'react-native';
-import { clearSynced, getPending, markSynced } from '../db/queue';
-import { flush } from './syncEngine';
+import {
+  clearSynced,
+  getPending,
+  markDeadLetter,
+  markSynced,
+  recordSyncRetries,
+} from '../db/queue';
+import { flush, isTerminalSyncError, MAX_SYNC_ITEM_RETRIES } from './syncEngine';
 import { startSyncScheduler } from './syncScheduler';
 
 jest.mock('@react-native-community/netinfo', () => ({
@@ -13,14 +19,25 @@ jest.mock('@react-native-community/netinfo', () => ({
 }));
 
 jest.mock('react-native', () => ({
+  Platform: {
+    OS: 'android',
+    select: (options: Record<string, unknown>) => options.android ?? options.default,
+  },
   AppState: {
     addEventListener: jest.fn(() => ({ remove: jest.fn() })),
   },
 }));
 
+jest.mock('../api/client', () => ({
+  API_BASE_URL: 'http://localhost:3000',
+  refreshAuthSession: jest.fn().mockResolvedValue(null),
+}));
+
 jest.mock('../db/queue', () => ({
   getPending: jest.fn(),
   markSynced: jest.fn(),
+  markDeadLetter: jest.fn(),
+  recordSyncRetries: jest.fn(),
   clearSynced: jest.fn(),
 }));
 
@@ -158,6 +175,75 @@ describe('syncEngine.flush', () => {
     expect(netRes.errors).toEqual([
       { clientId: 'batch', reason: 'Network down' },
     ]);
+  });
+
+  it('dead-letters terminal COMPLETED-to-ACTIVE transition errors without discarding valid actions', async () => {
+    expect(
+      isTerminalSyncError('Invalid trip status transition from COMPLETED to ACTIVE'),
+    ).toBe(true);
+    expect(isTerminalSyncError('Temporary database lock')).toBe(false);
+
+    (getPending as jest.Mock).mockResolvedValue([
+      {
+        id: 'valid-loc',
+        type: 'LOCATION',
+        payload: JSON.stringify({ tripId: 'trip-2', lat: 19.88, lon: 75.34 }),
+        occurred_at: '2026-12-05T17:12:00.000Z',
+        synced: 0,
+      },
+      {
+        id: 'stale-status',
+        type: 'TRIP_STATUS',
+        payload: JSON.stringify({ tripId: 'trip-1', status: 'ACTIVE' }),
+        occurred_at: '2026-12-05T17:11:42.927Z',
+        synced: 0,
+      },
+      {
+        id: 'transient-err',
+        type: 'GEOFENCE_CHECK',
+        payload: JSON.stringify({ tripId: 'trip-2', lat: 19.88, lon: 75.34 }),
+        occurred_at: '2026-12-05T17:12:10.000Z',
+        synced: 0,
+      },
+    ]);
+
+    const mockFetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        processed: 1,
+        skipped: 0,
+        errors: [
+          {
+            clientId: 'stale-status',
+            reason: 'Invalid trip status transition from COMPLETED to ACTIVE',
+          },
+          {
+            clientId: 'transient-err',
+            reason: 'Temporary upstream timeout',
+          },
+        ],
+      }),
+    }) as unknown as typeof fetch;
+
+    const result = await flush({
+      checkOnline: async () => true,
+      getToken: () => 'jwt-token',
+      fetchFn: mockFetch,
+    });
+
+    expect(markSynced).toHaveBeenCalledWith(['valid-loc']);
+    expect(markDeadLetter).toHaveBeenCalledWith([
+      {
+        id: 'stale-status',
+        reason: 'Invalid trip status transition from COMPLETED to ACTIVE',
+      },
+    ]);
+    expect(recordSyncRetries).toHaveBeenCalledWith(
+      [{ id: 'transient-err', reason: 'Temporary upstream timeout' }],
+      MAX_SYNC_ITEM_RETRIES,
+    );
+    expect(result.flushed).toBe(1);
+    expect(result.deadLettered).toBe(1);
   });
 });
 

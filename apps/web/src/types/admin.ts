@@ -14,9 +14,8 @@ export interface AuthVerifyResponse {
 }
 
 export interface AuthRequestOtpResponse {
-  requestId?: string;
+  requestId: string;
   message?: string;
-  otp?: string;
 }
 
 export interface CurrentUser {

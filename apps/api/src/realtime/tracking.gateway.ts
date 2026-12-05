@@ -53,13 +53,30 @@ type SocketHandshakeResult =
 
 export function isTrackingCorsOriginAllowed(
   origin: string | undefined,
+  hostHeader?: string,
 ): boolean {
   if (!origin) {
     return true;
   }
   const allowedOrigins = new Set(getCorsWhitelist());
   allowedOrigins.delete('*');
-  return allowedOrigins.has(origin);
+  if (allowedOrigins.has(origin)) {
+    return true;
+  }
+
+  // Allow same-host Origin headers automatically attached by React Native WebSocket clients.
+  if (hostHeader) {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.host.toLowerCase() === hostHeader.trim().toLowerCase()) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
 }
 
 export function validateTrackingCorsOrigin(
@@ -174,11 +191,16 @@ export class TrackingGateway
     client: Socket,
   ): Promise<SocketHandshakeResult> {
     const rawOrigin = client.handshake?.headers?.origin;
+    const rawHost = client.handshake?.headers?.host;
     const origin =
       typeof rawOrigin === 'string' && rawOrigin.trim().length > 0
         ? rawOrigin.trim()
         : undefined;
-    if (origin && !isTrackingCorsOriginAllowed(origin)) {
+    const hostHeader =
+      typeof rawHost === 'string' && rawHost.trim().length > 0
+        ? rawHost.trim()
+        : undefined;
+    if (origin && !isTrackingCorsOriginAllowed(origin, hostHeader)) {
       this.logger.warn(
         `Rejected disallowed socket Origin "${origin}" (${client.id})`,
       );

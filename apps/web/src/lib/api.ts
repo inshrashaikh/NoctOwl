@@ -131,10 +131,14 @@ export const apiClient = {
     });
   },
 
-  verifyOtp(phone: string, otp: string): Promise<AuthVerifyResponse> {
+  verifyOtp(
+    phone: string,
+    otp: string,
+    requestId: string,
+  ): Promise<AuthVerifyResponse> {
     return requestJson<AuthVerifyResponse>("/auth/otp/verify", {
       method: "POST",
-      body: JSON.stringify({ phone, otp }),
+      body: JSON.stringify({ phone, otp, requestId }),
       skipAuthRedirect: true,
     });
   },

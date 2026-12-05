@@ -18,6 +18,15 @@ export interface TripMarkersResponse {
   safeZones: SafeZoneItem[];
 }
 
+export interface TripEtaResponse {
+  distanceKm: number;
+  etaMinutes: number;
+  routeSummary: {
+    length: number;
+    time: number;
+  };
+}
+
 export async function listTrips(): Promise<TripSummary[]> {
   try {
     const res = await apiClient.get<TripSummary[]>('/trips');
@@ -109,4 +118,46 @@ export async function getTripMarkers(
     console.error('getTripMarkers failed:', error);
     throw error;
   }
+}
+
+export async function getTripEta(tripId: string): Promise<TripEtaResponse> {
+  try {
+    const res = await apiClient.get<TripEtaResponse>(`/trips/${tripId}/eta`);
+    return res.data;
+  } catch (error: unknown) {
+    console.error('getTripEta failed:', error);
+    throw error;
+  }
+}
+
+export async function updateTripDestination(
+  tripId: string,
+  endLat: number,
+  endLon: number,
+): Promise<TripSummary> {
+  const res = await apiClient.patch<TripSummary>(
+    `/trips/${tripId}/destination`,
+    { endLat, endLon },
+  );
+  return res.data;
+}
+
+export async function calculateTripRoute(
+  tripId: string,
+): Promise<{ tripId: string; distanceKm: number; etaMinutes: number }> {
+  const res = await apiClient.post<{
+    tripId: string;
+    distanceKm: number;
+    etaMinutes: number;
+  }>(`/trips/${tripId}/route`);
+  return res.data;
+}
+
+export async function acknowledgeEmergencyNotification(
+  notificationId: string,
+): Promise<{ notificationId: string; status: string }> {
+  const res = await apiClient.patch<{ notificationId: string; status: string }>(
+    `/emergency/${notificationId}/acknowledge`,
+  );
+  return res.data;
 }

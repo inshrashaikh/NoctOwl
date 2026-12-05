@@ -9,11 +9,17 @@ import {
 } from 'react-native';
 import {
   getTrip,
+  getTripTrail,
   triggerEmergency,
   updateTripStatus,
 } from '../api/trips';
+import { extractRouteCoordinates } from '../bot/routeDeviation';
 import { StatusBadge } from '../components/StatusBadge';
-import { enqueue } from '../db/queue';
+import {
+  cacheTripRouteLocally,
+  enqueue,
+  getCachedTripRouteLocally,
+} from '../db/queue';
 import {
   startTripTracking,
   stopTripTracking,
@@ -31,7 +37,12 @@ export function TripDetailScreen({
   const { tripId } = route.params;
   const [trip, setTrip] = useState<TripSummary | null>(null);
   const isTracking = useTripStore((state) => state.isTracking);
+  const activeDeviation = useTripStore((state) => state.activeDeviation);
   const setActiveTrip = useTripStore((state) => state.setActiveTrip);
+  const setActiveDeviation = useTripStore((state) => state.setActiveDeviation);
+  const setPlannedRouteCoords = useTripStore(
+    (state) => state.setPlannedRouteCoords,
+  );
 
   useEffect(() => {
     const load = async (): Promise<void> => {
@@ -39,12 +50,32 @@ export function TripDetailScreen({
         const data = await getTrip(tripId);
         setTrip(data);
         setActiveTrip(data);
+        if (useTripStore.getState().activeDeviation?.tripId !== tripId) {
+          setActiveDeviation(null);
+        }
+        setPlannedRouteCoords([]);
+        try {
+          const trailData = await getTripTrail(tripId);
+          if (trailData.route) {
+            void cacheTripRouteLocally(tripId, trailData.route).catch(
+              () => undefined,
+            );
+            setPlannedRouteCoords(extractRouteCoordinates(trailData.route));
+          }
+        } catch {
+          const cached = await getCachedTripRouteLocally(tripId).catch(
+            () => null,
+          );
+          if (cached) {
+            setPlannedRouteCoords(extractRouteCoordinates(cached));
+          }
+        }
       } catch {
         Alert.alert('Error', 'Could not load trip details.');
       }
     };
     void load();
-  }, [tripId, setActiveTrip]);
+  }, [tripId, setActiveTrip, setActiveDeviation, setPlannedRouteCoords]);
 
   const handleStartTrip = async (): Promise<void> => {
     try {
@@ -63,6 +94,7 @@ export function TripDetailScreen({
     try {
       await stopTripTracking();
       socketClient.leaveTrip(tripId);
+      setActiveDeviation(null);
       const updated = await updateTripStatus(tripId, 'COMPLETED');
       setTrip(updated);
       setActiveTrip(updated);
@@ -119,6 +151,18 @@ export function TripDetailScreen({
               onPress={() => navigation.navigate('LiveMap', { tripId })}
             >
               <Text style={styles.mapButtonText}>Open Live Map</Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.botButton}
+              onPress={() => navigation.navigate('SafetyBot', { tripId })}
+              accessibilityRole="button"
+            >
+              <Text style={styles.botButtonText}>
+                {activeDeviation
+                  ? `NoctOwl Bot (Deviation ~${activeDeviation.distanceMeters}m)`
+                  : 'Ask NoctOwl Bot (Offline Assistant)'}
+              </Text>
             </Pressable>
 
             <Pressable
@@ -186,6 +230,19 @@ const styles = StyleSheet.create({
     color: '#38BDF8',
     fontWeight: '700',
     fontSize: 16,
+  },
+  botButton: {
+    backgroundColor: '#172554',
+    borderColor: '#38BDF8',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  botButtonText: {
+    color: '#E0F2FE',
+    fontWeight: '800',
+    fontSize: 15,
   },
   sosButton: {
     backgroundColor: '#EF4444',

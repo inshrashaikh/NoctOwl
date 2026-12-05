@@ -19,8 +19,8 @@ export default function AdminLoginPage() {
   const router = useRouter();
   const [phone, setPhone] = React.useState("");
   const [otp, setOtp] = React.useState("");
+  const [requestId, setRequestId] = React.useState<string>("");
   const [otpSent, setOtpSent] = React.useState(false);
-  const [devOtpHint, setDevOtpHint] = React.useState<string | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
   const requestOtp = useRequestOtp();
@@ -42,8 +42,8 @@ export default function AdminLoginPage() {
 
     try {
       const result = await requestOtp.mutateAsync(phone.trim());
+      setRequestId(result.requestId);
       setOtpSent(true);
-      setDevOtpHint(result.otp ?? null);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "Unable to request OTP.",
@@ -58,11 +58,16 @@ export default function AdminLoginPage() {
       setErrorMessage("Enter the 6-digit verification code.");
       return;
     }
+    if (!requestId) {
+      setErrorMessage("Please request a verification code first.");
+      return;
+    }
 
     try {
       await verifyAdminOtp.mutateAsync({
         phone: phone.trim(),
         otp: otp.trim(),
+        requestId,
       });
       router.replace("/dashboard");
     } catch (err) {
@@ -129,11 +134,6 @@ export default function AdminLoginPage() {
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <div className="rounded-md border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">
                 OTP requested for <span className="font-mono font-semibold">{phone}</span>.
-                {devOtpHint ? (
-                  <span className="mt-1 block text-amber-300">
-                    Dev code: <span className="font-mono font-bold">{devOtpHint}</span>
-                  </span>
-                ) : null}
               </div>
 
               <div className="space-y-1.5">
@@ -163,6 +163,7 @@ export default function AdminLoginPage() {
                   onClick={() => {
                     setOtpSent(false);
                     setOtp("");
+                    setRequestId("");
                     setErrorMessage(null);
                   }}
                 >

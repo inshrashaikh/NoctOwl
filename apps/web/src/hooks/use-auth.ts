@@ -33,8 +33,16 @@ export function useVerifyAdminOtp() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ phone, otp }: { phone: string; otp: string }) => {
-      const tokens = await apiClient.verifyOtp(phone, otp);
+    mutationFn: async ({
+      phone,
+      otp,
+      requestId,
+    }: {
+      phone: string;
+      otp: string;
+      requestId: string;
+    }) => {
+      const tokens = await apiClient.verifyOtp(phone, otp, requestId);
       setStoredTokens(tokens.accessToken, tokens.refreshToken);
 
       try {

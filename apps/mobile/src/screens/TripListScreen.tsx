@@ -82,6 +82,14 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
           <Text style={styles.primaryButtonText}>+ New Trip</Text>
         </Pressable>
         <Pressable
+          style={styles.botButton}
+          onPress={() => navigation.navigate('SafetyBot')}
+          accessibilityRole="button"
+          accessibilityLabel="Open NoctOwl Bot safety assistant"
+        >
+          <Text style={styles.botButtonText}>Safety Bot</Text>
+        </Pressable>
+        <Pressable
           style={styles.secondaryButton}
           onPress={() => navigation.navigate('Contacts')}
         >
@@ -124,15 +132,20 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     marginBottom: 16,
   },
   primaryButton: {
-    flex: 1,
+    flexGrow: 1,
+    minWidth: 110,
+    minHeight: 44,
     backgroundColor: '#38BDF8',
     borderRadius: 8,
+    paddingHorizontal: 12,
     paddingVertical: 11,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   primaryButtonText: {
     color: '#0F172A',
@@ -150,6 +163,19 @@ const styles = StyleSheet.create({
   secondaryButtonText: {
     color: '#F8FAFC',
     fontWeight: '600',
+  },
+  botButton: {
+    backgroundColor: '#172554',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#38BDF8',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    justifyContent: 'center',
+  },
+  botButtonText: {
+    color: '#38BDF8',
+    fontWeight: '700',
   },
   logoutButton: {
     backgroundColor: '#1E293B',

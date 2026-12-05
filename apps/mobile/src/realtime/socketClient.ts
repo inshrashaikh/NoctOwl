@@ -1,26 +1,92 @@
 import { io, Socket } from 'socket.io-client';
-import { API_BASE_URL } from '../api/client';
+import { API_BASE_URL, refreshAuthSession } from '../api/client';
+import { useAuthStore } from '../store/authStore';
+import { useBotStore } from '../store/botStore';
 import {
   GeofenceBroadcastEvent,
   MapLocationPoint,
   useTripStore,
 } from '../store/tripStore';
 
+function decodeBase64Url(segment: string): string | null {
+  try {
+    const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized.padEnd(
+      normalized.length + ((4 - (normalized.length % 4)) % 4),
+      '=',
+    );
+    if (typeof globalThis.atob === 'function') {
+      return globalThis.atob(padded);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Checks whether a JWT access token has already expired (or expires within `leewaySeconds`).
+ */
+export function isAccessTokenExpired(
+  token: string,
+  leewaySeconds: number = 15,
+  nowMs: number = Date.now(),
+): boolean {
+  const parts = token.split('.');
+  if (parts.length !== 3) {
+    return false;
+  }
+  const decoded = decodeBase64Url(parts[1]);
+  if (!decoded) {
+    return false;
+  }
+  try {
+    const payload = JSON.parse(decoded) as { exp?: unknown };
+    if (typeof payload.exp !== 'number') {
+      return false;
+    }
+    return payload.exp * 1000 <= nowMs + leewaySeconds * 1000;
+  } catch {
+    return false;
+  }
+}
+
 class TrackingSocketClient {
   private socket: Socket | null = null;
+  private refreshingAuth = false;
 
   connect(token: string): void {
     if (this.socket?.connected) {
       return;
     }
 
+    if (isAccessTokenExpired(token) && !this.refreshingAuth) {
+      this.refreshingAuth = true;
+      void refreshAuthSession()
+        .then((nextToken) => {
+          this.refreshingAuth = false;
+          if (nextToken) {
+            this.disconnect();
+            this.connect(nextToken);
+          }
+        })
+        .catch(() => {
+          this.refreshingAuth = false;
+        });
+      return;
+    }
+
     this.socket = io(`${API_BASE_URL}/tracking`, {
-      auth: { token },
+      auth: (cb) => {
+        const latestToken = useAuthStore.getState().accessToken ?? token;
+        cb({ token: latestToken });
+      },
       transports: ['websocket'],
       reconnection: true,
     });
 
     this.socket.on('connect', () => {
+      this.refreshingAuth = false;
       console.log('Connected to /tracking realtime socket');
     });
 
@@ -30,11 +96,49 @@ class TrackingSocketClient {
 
     this.socket.on('trip:geofence', (event: GeofenceBroadcastEvent) => {
       useTripStore.getState().setLastGeofenceEvent(event);
+      if (event.eventType === 'EXIT') {
+        void useBotStore.getState().notifyGeofenceExit(event.zoneName);
+      }
     });
 
-    this.socket.on('connect_error', (err: Error) => {
+    this.socket.on(
+      'auth:error',
+      (payload: { status?: number; reason?: string }) => {
+        if (payload?.status === 401 || payload?.status === 403) {
+          void this.recoverExpiredAuth();
+        }
+      },
+    );
+
+    this.socket.on('connect_error', (err: Error & { data?: { status?: number } }) => {
       console.warn('Socket connection error:', err.message);
+      const isAuthFailure =
+        err.data?.status === 401 ||
+        /unauthorized|expired|jwt|forbidden/i.test(err.message);
+      if (isAuthFailure) {
+        void this.recoverExpiredAuth();
+      }
     });
+  }
+
+  private async recoverExpiredAuth(): Promise<void> {
+    if (this.refreshingAuth) {
+      return;
+    }
+    this.refreshingAuth = true;
+    try {
+      const freshToken = await refreshAuthSession();
+      if (freshToken && this.socket) {
+        this.socket.auth = (cb: (data: Record<string, unknown>) => void) => {
+          cb({ token: useAuthStore.getState().accessToken ?? freshToken });
+        };
+        if (!this.socket.connected) {
+          this.socket.connect();
+        }
+      }
+    } finally {
+      this.refreshingAuth = false;
+    }
   }
 
   joinTrip(tripId: string): void {
@@ -46,6 +150,7 @@ class TrackingSocketClient {
   }
 
   disconnect(): void {
+    this.refreshingAuth = false;
     this.socket?.disconnect();
     this.socket = null;
   }
