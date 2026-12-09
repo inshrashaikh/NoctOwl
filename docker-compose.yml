@@ -150,6 +150,7 @@ services:
     environment:
       PORT: 3000
       HOSTNAME: 0.0.0.0
+      API_INTERNAL_URL: http://api:3000
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
       SENTRY_DSN_WEB: ${SENTRY_DSN_WEB:-}
       NEXT_PUBLIC_SENTRY_DSN_WEB: ${NEXT_PUBLIC_SENTRY_DSN_WEB:-}
