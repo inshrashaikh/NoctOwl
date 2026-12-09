@@ -25,6 +25,7 @@ import {
 } from '@turf/turf';
 import { Prisma, Profession, Trip, TripStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CoverageStatus, evaluateTripCoverage } from './geography.util';
 import { decodePolyline } from './polyline.util';
 
 export const VALHALLA_CLIENT = Symbol('VALHALLA_CLIENT');
@@ -40,9 +41,20 @@ export interface TrimmedRouteSummary {
   time: number;
 }
 
+export interface TrimmedManeuver {
+  instruction: string;
+  lengthKm: number;
+  timeSeconds: number;
+  type: number;
+  streetNames?: string[];
+  beginShapeIndex?: number;
+  endShapeIndex?: number;
+}
+
 export interface TrimmedRouteLeg {
   summary: TrimmedRouteSummary;
   shape: string;
+  maneuvers?: TrimmedManeuver[];
 }
 
 export interface TrimmedRouteData {
@@ -52,23 +64,68 @@ export interface TrimmedRouteData {
   };
 }
 
+export interface PublicPresenceSummary {
+  method: 'INFRASTRUCTURE_PROXY';
+  visibilityScore: number;
+  lightingSummary: 'GOOD' | 'MIXED' | 'POOR' | 'UNKNOWN';
+  safeZonesNearby: number;
+  limitation: string;
+}
+
+export interface RouteScoringDetail {
+  scoringVersion: string;
+  riskScore: number | null;
+  dataConfidence: number;
+  riskFactors: string[];
+  blackSpotsOnRoute: number;
+  publicPresence: PublicPresenceSummary;
+  scoringFactors: {
+    accidentRisk: number;
+    verifiedHazard: number;
+    lightingDeficiency: number;
+    isolationEstimate: number;
+    userHarshPenalty: number;
+    emergencyAccessBonus: number;
+  };
+}
+
+export type RouteAlternativeKind =
+  | 'safety_prioritized'
+  | 'balanced'
+  | 'shortest';
+
 export interface RouteCalculationResult {
   tripId: string;
+  kind?: RouteAlternativeKind;
+  label?: string;
   distanceKm: number;
   etaMinutes: number;
   routeSummary: TrimmedRouteSummary;
   legs: TrimmedRouteLeg[];
   cached: boolean;
   recommended?: boolean;
+  riskScore?: number | null;
+  dataConfidence?: number;
+  riskFactors?: string[];
+  blackSpotsOnRoute?: number;
+  publicPresence?: PublicPresenceSummary;
+  scoringVersion?: string;
+  scoringFactors?: RouteScoringDetail['scoringFactors'];
 }
 
 export interface SafeRouteResult {
   tripId: string;
   recommended: RouteCalculationResult;
   shortest: RouteCalculationResult;
+  balanced?: RouteCalculationResult;
+  alternatives: RouteCalculationResult[];
+  coverage: CoverageStatus;
   riskScore: number;
+  dataConfidence: number;
+  scoringVersion: string;
   riskFactors: string[];
   blackSpotsOnRoute?: number;
+  publicPresence: PublicPresenceSummary;
   fallback?: boolean;
   reason?: string;
 }
@@ -134,21 +191,7 @@ export class RoutingService {
       trip.endLon,
     );
 
-    const trimmedRoute: TrimmedRouteData = {
-      trip: {
-        summary: {
-          length: valhallaTrip.summary.length,
-          time: valhallaTrip.summary.time,
-        },
-        legs: (valhallaTrip.legs ?? []).map((leg) => ({
-          summary: {
-            length: leg.summary.length,
-            time: leg.summary.time,
-          },
-          shape: leg.shape,
-        })),
-      },
-    };
+    const trimmedRoute = this.trimValhallaTrip(valhallaTrip);
 
     await this.prisma.routeCache.upsert({
       where: { tripId },
@@ -228,31 +271,54 @@ export class RoutingService {
       );
     }
 
+    const coverage = evaluateTripCoverage(
+      trip.startLat,
+      trip.startLon,
+      trip.endLat,
+      trip.endLon,
+    );
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
     });
 
+    const routePrefs =
+      ((user as { routePreferences?: Record<string, unknown> } | null)
+        ?.routePreferences as Record<string, unknown> | undefined) ?? {};
+    const preferWellLit = routePrefs.preferWellLit !== false;
+    const preferPublicRoads = routePrefs.preferPublicRoads !== false;
+    const womenFocusedSafety = routePrefs.womenFocusedSafety === true;
+
     let costing = 'auto';
     const costingOptions: Record<string, Record<string, unknown>> = {
       pedestrian: {
-        use_lit: 0.9, // strongly prefer lit streets / avoid unlit
-        alley_factor: 3.0, // penalize alleys at night
-        walking_speed: 4.5, // slower at night (default 5.1)
+        use_lit: preferWellLit ? 0.95 : 0.6,
+        alley_factor: preferPublicRoads ? 3.5 : 2.0,
+        walking_speed: 4.5,
       },
       bicycle: {
-        use_roads: 0.1, // strongly prefer bike paths/avoid main roads
-        avoid_bad_surfaces: 0.8, // avoid poor surfaces
-        cycling_speed: 12, // slower at night
+        use_roads: preferPublicRoads ? 0.35 : 0.1,
+        avoid_bad_surfaces: 0.8,
+        cycling_speed: 12,
         bicycle_type: 'hybrid',
       },
       auto: {
-        use_distance: 0.3, // favor time/safety over pure shortest
+        use_distance: 0.15,
+        use_highways: preferPublicRoads ? 0.65 : 0.4,
       },
     };
 
-    if (user?.profession === Profession.DELIVERY) {
+    const activeRoleCode = (user as { activeRoleCode?: string | null } | null)
+      ?.activeRoleCode;
+    if (
+      user?.profession === Profession.DELIVERY ||
+      activeRoleCode === 'DELIVERY_PARTNER'
+    ) {
       costing = 'bicycle';
-    } else if (user?.profession === Profession.WOMEN_SAFETY) {
+    } else if (
+      user?.profession === Profession.WOMEN_SAFETY ||
+      womenFocusedSafety
+    ) {
       costing = 'pedestrian';
     } else {
       costing = 'auto';
@@ -269,12 +335,22 @@ export class RoutingService {
       },
     };
 
+    const balancedCostingOptions: Record<string, unknown> = {
+      [costing]:
+        costing === 'auto'
+          ? { use_distance: 0.5, use_highways: 0.45 }
+          : costing === 'bicycle'
+            ? { use_roads: 0.4, avoid_bad_surfaces: 0.5, cycling_speed: 14 }
+            : { use_lit: 0.7, alley_factor: 1.8, walking_speed: 4.8 },
+    };
+
     let trimmedRecommended: TrimmedRouteData;
     let trimmedShortest: TrimmedRouteData;
+    let trimmedBalanced: TrimmedRouteData | undefined;
     let isFallback = false;
 
     try {
-      const [recommendedTrip, shortestTrip] = await Promise.all([
+      const [recommendedTrip, shortestTrip, balancedTrip] = await Promise.all([
         this.fetchValhallaRoute(
           trip.startLat,
           trip.startLon,
@@ -291,39 +367,27 @@ export class RoutingService {
           costing,
           shortestCostingOptions,
         ),
+        this.fetchValhallaRoute(
+          trip.startLat,
+          trip.startLon,
+          trip.endLat,
+          trip.endLon,
+          costing,
+          balancedCostingOptions,
+        ).catch(() => null),
       ]);
 
-      trimmedRecommended = {
-        trip: {
-          summary: {
-            length: recommendedTrip.summary.length,
-            time: recommendedTrip.summary.time,
-          },
-          legs: (recommendedTrip.legs ?? []).map((leg) => ({
-            summary: {
-              length: leg.summary.length,
-              time: leg.summary.time,
-            },
-            shape: leg.shape,
-          })),
-        },
-      };
-
-      trimmedShortest = {
-        trip: {
-          summary: {
-            length: shortestTrip.summary.length,
-            time: shortestTrip.summary.time,
-          },
-          legs: (shortestTrip.legs ?? []).map((leg) => ({
-            summary: {
-              length: leg.summary.length,
-              time: leg.summary.time,
-            },
-            shape: leg.shape,
-          })),
-        },
-      };
+      trimmedRecommended = this.trimValhallaTrip(recommendedTrip);
+      trimmedShortest = this.trimValhallaTrip(shortestTrip);
+      if (balancedTrip) {
+        const candidateBalanced = this.trimValhallaTrip(balancedTrip);
+        const recShape = trimmedRecommended.trip.legs[0]?.shape ?? '';
+        const shortShape = trimmedShortest.trip.legs[0]?.shape ?? '';
+        const balShape = candidateBalanced.trip.legs[0]?.shape ?? '';
+        if (balShape && balShape !== recShape && balShape !== shortShape) {
+          trimmedBalanced = candidateBalanced;
+        }
+      }
 
       await this.prisma.routeCache.upsert({
         where: { tripId },
@@ -373,27 +437,83 @@ export class RoutingService {
       }
     }
 
-    const riskAssessment = await this.scoreRouteRisk(
-      trip.startLat,
-      trip.startLon,
-      trip.endLat,
-      trip.endLon,
-      trimmedRecommended,
-      userId,
-    );
+    const [recScore, shortScore, balScore] = await Promise.all([
+      this.scoreRouteRisk(
+        trip.startLat,
+        trip.startLon,
+        trip.endLat,
+        trip.endLon,
+        trimmedRecommended,
+        userId,
+        coverage.supported,
+      ),
+      this.scoreRouteRisk(
+        trip.startLat,
+        trip.startLon,
+        trip.endLat,
+        trip.endLon,
+        trimmedShortest,
+        userId,
+        coverage.supported,
+      ),
+      trimmedBalanced
+        ? this.scoreRouteRisk(
+            trip.startLat,
+            trip.startLon,
+            trip.endLat,
+            trip.endLon,
+            trimmedBalanced,
+            userId,
+            coverage.supported,
+          )
+        : Promise.resolve(null),
+    ]);
+
+    const recommendedResult: RouteCalculationResult = {
+      ...this.formatResult(tripId, trimmedRecommended, isFallback, true),
+      kind: 'safety_prioritized',
+      label: 'Safety-Prioritized Route',
+      ...recScore,
+    };
+    const shortestResult: RouteCalculationResult = {
+      ...this.formatResult(tripId, trimmedShortest, isFallback, false),
+      kind: 'shortest',
+      label: 'Shortest Route',
+      ...shortScore,
+    };
+    const balancedResult: RouteCalculationResult | undefined =
+      trimmedBalanced && balScore
+        ? {
+            ...this.formatResult(tripId, trimmedBalanced, isFallback, false),
+            kind: 'balanced',
+            label: 'Balanced Route',
+            ...balScore,
+          }
+        : undefined;
+
+    const alternatives: RouteCalculationResult[] = [recommendedResult];
+    if (balancedResult) {
+      alternatives.push(balancedResult);
+    }
+    const recShape = trimmedRecommended.trip.legs[0]?.shape ?? '';
+    const shortShape = trimmedShortest.trip.legs[0]?.shape ?? '';
+    if (shortShape !== recShape || alternatives.length === 1) {
+      alternatives.push(shortestResult);
+    }
 
     return {
       tripId,
-      recommended: this.formatResult(
-        tripId,
-        trimmedRecommended,
-        isFallback,
-        true,
-      ),
-      shortest: this.formatResult(tripId, trimmedShortest, isFallback, false),
-      riskScore: riskAssessment.riskScore,
-      riskFactors: riskAssessment.riskFactors,
-      blackSpotsOnRoute: riskAssessment.blackSpotsOnRoute,
+      recommended: recommendedResult,
+      shortest: shortestResult,
+      ...(balancedResult ? { balanced: balancedResult } : {}),
+      alternatives,
+      coverage,
+      riskScore: recScore.riskScore ?? 0.5,
+      dataConfidence: recScore.dataConfidence,
+      scoringVersion: recScore.scoringVersion,
+      riskFactors: recScore.riskFactors,
+      blackSpotsOnRoute: recScore.blackSpotsOnRoute,
+      publicPresence: recScore.publicPresence,
       ...(isFallback ? { fallback: true, reason: 'valhalla_timeout' } : {}),
     };
   }
@@ -405,11 +525,51 @@ export class RoutingService {
     endLon: number,
     routeData: TrimmedRouteData,
     userId?: string,
-  ): Promise<{
-    riskScore: number;
-    riskFactors: string[];
-    blackSpotsOnRoute: number;
-  }> {
+    coverageSupported: boolean = true,
+  ): Promise<RouteScoringDetail> {
+    let scoringVersion = 'v1.0.0';
+    try {
+      if (this.prisma.scoringConfig?.findFirst) {
+        const activeConfig = await this.prisma.scoringConfig.findFirst({
+          where: { active: true },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (activeConfig?.version) {
+          scoringVersion = activeConfig.version;
+        }
+      }
+    } catch {
+      // Fallback to default version
+    }
+
+    if (!coverageSupported) {
+      return {
+        scoringVersion,
+        riskScore: null,
+        dataConfidence: 0,
+        riskFactors: [
+          'Coordinates outside Chhatrapati Sambhajinagar coverage area; safety intelligence unavailable.',
+        ],
+        blackSpotsOnRoute: 0,
+        publicPresence: {
+          method: 'INFRASTRUCTURE_PROXY',
+          visibilityScore: 0,
+          lightingSummary: 'UNKNOWN',
+          safeZonesNearby: 0,
+          limitation:
+            'Route is outside initial Chhatrapati Sambhajinagar coverage; local visibility and lighting data unavailable.',
+        },
+        scoringFactors: {
+          accidentRisk: 0,
+          verifiedHazard: 0,
+          lightingDeficiency: 0,
+          isolationEstimate: 0,
+          userHarshPenalty: 0,
+          emergencyAccessBonus: 0,
+        },
+      };
+    }
+
     let coordinates: [number, number][] = [];
     for (const leg of routeData.trip.legs) {
       const decoded = decodePolyline(leg.shape);
@@ -643,13 +803,102 @@ export class RoutingService {
       Number((baseRiskScore + blackSpotPenalty + userHarshPenalty).toFixed(3)),
     );
 
+    let safeZonesNearby = 0;
+    if (userId && this.prisma.safeZone?.findMany) {
+      try {
+        const zones = await this.prisma.safeZone.findMany({
+          where: { userId, active: true },
+          select: { centerLat: true, centerLon: true },
+        });
+        for (const z of zones) {
+          if (z.centerLat !== null && z.centerLon !== null) {
+            const d = pointToLineDistance(
+              point([z.centerLon, z.centerLat]),
+              routeLine,
+              { units: 'meters' },
+            );
+            if (d <= 500) {
+              safeZonesNearby++;
+            }
+          }
+        }
+      } catch {
+        // Ignore safe zone lookup error
+      }
+    }
+
+    const streetNames = (routeData.trip.legs ?? [])
+      .flatMap((l) => l.maneuvers ?? [])
+      .flatMap((m) => m.streetNames ?? []);
+    const hasMajorCorridor = streetNames.some((s) =>
+      /NH-|SH-|Road|Marg|Highway|Station|Chowk|CIDCO|Jalna/i.test(s),
+    );
+    const dataConfidence = Number(
+      Math.min(
+        1,
+        0.35 +
+          (intersectingSegments.length > 0 ? 0.45 : 0) +
+          (streetNames.length > 0 ? 0.2 : 0),
+      ).toFixed(2),
+    );
+    const lightingDeficiency =
+      intersectingSegments.length === 0
+        ? 0.5
+        : Number(
+            (
+              intersectingSegments.filter((s) =>
+                /poor|none|unlit|dark/i.test(s.lighting ?? ''),
+              ).length / intersectingSegments.length
+            ).toFixed(2),
+          );
+    const lightingSummary: PublicPresenceSummary['lightingSummary'] =
+      intersectingSegments.length === 0
+        ? 'UNKNOWN'
+        : lightingDeficiency >= 0.5
+          ? 'POOR'
+          : lightingDeficiency > 0.15
+            ? 'MIXED'
+            : 'GOOD';
+    const visibilityScore = Number(
+      Math.max(
+        0.1,
+        Math.min(
+          1.0,
+          0.5 +
+            (hasMajorCorridor ? 0.2 : 0) +
+            Math.min(0.2, safeZonesNearby * 0.1) -
+            lightingDeficiency * 0.3,
+        ),
+      ).toFixed(2),
+    );
+
     return {
+      scoringVersion,
       riskScore: finalRiskScore,
+      dataConfidence,
       riskFactors:
         riskFactors.length > 0
           ? riskFactors
           : ['No high-risk segments identified along recommended route'],
       blackSpotsOnRoute: blackSpotsOnRouteCount,
+      publicPresence: {
+        method: 'INFRASTRUCTURE_PROXY',
+        visibilityScore,
+        lightingSummary,
+        safeZonesNearby,
+        limitation:
+          'Real-time crowd density is unavailable; visibility is estimated from road class, street-lighting records, and nearby safe zones. Missing data is never treated as zero risk.',
+      },
+      scoringFactors: {
+        accidentRisk: Number(baseRiskScore.toFixed(3)),
+        verifiedHazard: Number(blackSpotPenalty.toFixed(3)),
+        lightingDeficiency,
+        isolationEstimate: Number((1 - visibilityScore).toFixed(2)),
+        userHarshPenalty: Number(userHarshPenalty.toFixed(3)),
+        emergencyAccessBonus: Number(
+          Math.min(0.15, safeZonesNearby * 0.05).toFixed(2),
+        ),
+      },
     };
   }
 
@@ -687,6 +936,8 @@ export class RoutingService {
           { lat: endLat, lon: endLon },
         ],
         costing: costing as any,
+        directions_type: 'maneuvers' as any,
+        directions_options: { units: 'kilometers', language: 'en-US' } as any,
         ...(costingOptions ? { costing_options: costingOptions as any } : {}),
       });
 
@@ -749,6 +1000,57 @@ export class RoutingService {
       return /no route|no path|failed to find/i.test(error.message);
     }
     return false;
+  }
+
+  private trimValhallaTrip(valhallaTrip: ValhallaTrip<Leg>): TrimmedRouteData {
+    return {
+      trip: {
+        summary: {
+          length: valhallaTrip.summary.length,
+          time: valhallaTrip.summary.time,
+        },
+        legs: (valhallaTrip.legs ?? []).map((leg) => {
+          const rawManeuvers = (
+            leg as unknown as {
+              maneuvers?: Array<{
+                instruction?: string;
+                length?: number;
+                time?: number;
+                type?: number;
+                street_names?: string[];
+                begin_shape_index?: number;
+                end_shape_index?: number;
+              }>;
+            }
+          ).maneuvers;
+
+          return {
+            summary: {
+              length: leg.summary.length,
+              time: leg.summary.time,
+            },
+            shape: leg.shape,
+            ...(Array.isArray(rawManeuvers) && rawManeuvers.length > 0
+              ? {
+                  maneuvers: rawManeuvers.map((m) => ({
+                    instruction: m.instruction ?? '',
+                    lengthKm: Number((m.length ?? 0).toFixed(3)),
+                    timeSeconds: Math.round(m.time ?? 0),
+                    type: m.type ?? 0,
+                    ...(m.street_names ? { streetNames: m.street_names } : {}),
+                    ...(m.begin_shape_index !== undefined
+                      ? { beginShapeIndex: m.begin_shape_index }
+                      : {}),
+                    ...(m.end_shape_index !== undefined
+                      ? { endShapeIndex: m.end_shape_index }
+                      : {}),
+                  })),
+                }
+              : {}),
+          };
+        }),
+      },
+    };
   }
 
   private formatResult(

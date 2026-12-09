@@ -154,12 +154,18 @@ export class TripsService {
       );
     }
 
-    return this.prisma.trip.update({
+    const updatedTrip = await this.prisma.trip.update({
       where: { id: tripId },
       data: {
         endLat: dto.endLat,
         endLon: dto.endLon,
       },
     });
+
+    if (this.prisma.routeCache?.deleteMany) {
+      await this.prisma.routeCache.deleteMany({ where: { tripId } });
+    }
+
+    return updatedTrip;
   }
 }

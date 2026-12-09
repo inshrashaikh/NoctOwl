@@ -40,7 +40,29 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { active: true, role: true, tokenVersion: true },
+      select: {
+        active: true,
+        role: true,
+        tokenVersion: true,
+        onboardingStatus: true,
+        userRoles: {
+          where: { isActive: true },
+          select: {
+            role: {
+              select: {
+                code: true,
+                permissions: {
+                  select: {
+                    permission: {
+                      select: { code: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
     });
     if (!user) {
       throw new UnauthorizedException('User no longer exists');
@@ -48,9 +70,21 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     assertUserState(payload, user);
 
+    const roleRecords = Array.isArray(user.userRoles) ? user.userRoles : [];
+    const roles = roleRecords.map((ur) => ur.role.code);
+    const permissionSet = new Set<string>();
+    for (const ur of roleRecords) {
+      for (const rp of ur.role.permissions ?? []) {
+        permissionSet.add(rp.permission.code);
+      }
+    }
+
     return {
       userId: payload.sub,
       role: user.role,
+      roles,
+      permissions: Array.from(permissionSet),
+      onboardingStatus: user.onboardingStatus,
     };
   }
 }

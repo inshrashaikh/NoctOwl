@@ -19,7 +19,9 @@ import {
   AuthenticatedUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { AdminTripsService } from './admin-trips.service';
 import { ListTripsQueryDto } from './dto/list-trips-query.dto';
@@ -27,8 +29,9 @@ import { ListTripsQueryDto } from './dto/list-trips-query.dto';
 @ApiTags('Admin Trips')
 @ApiBearerAuth()
 @Controller('admin/trips')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 @Roles(Role.ADMIN)
+@RequirePermissions('admin:trips:read')
 export class AdminTripsController {
   constructor(private readonly adminTripsService: AdminTripsService) {}
 

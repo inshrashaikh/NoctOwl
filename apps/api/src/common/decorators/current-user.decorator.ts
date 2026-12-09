@@ -1,9 +1,12 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import { Role } from '@prisma/client';
+import { AppRoleCode, OnboardingStatus, Role } from '@prisma/client';
 
 export interface AuthenticatedUser {
   userId: string;
   role: Role;
+  roles?: AppRoleCode[];
+  permissions?: string[];
+  onboardingStatus?: OnboardingStatus;
 }
 
 export const CurrentUser = createParamDecorator(

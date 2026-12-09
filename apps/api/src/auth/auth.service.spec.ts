@@ -698,9 +698,11 @@ describe('AuthService', () => {
 
       const result = await service.verifyOtp('911234567890', otp, requestId);
       expect(result.userId).toBe('user-norm');
-      expect(prisma.user.findUnique).toHaveBeenCalledWith({
-        where: { phone: '+911234567890' },
-      });
+      expect(prisma.user.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { phone: '+911234567890' },
+        }),
+      );
     });
 
     it('creates a new user + profile and returns tokens when user does not exist', async () => {
@@ -719,16 +721,25 @@ describe('AuthService', () => {
 
       const result = await service.verifyOtp('+911234567890', otp, requestId);
 
-      expect(prisma.user.create).toHaveBeenCalledWith({
-        data: {
-          phone: '+911234567890',
-          profile: { create: {} },
-        },
-      });
+      expect(prisma.user.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            phone: '+911234567890',
+            onboardingStatus: 'NOT_STARTED',
+            onboardingStep: 'ROLE_SELECTION',
+            profile: { create: {} },
+          }),
+        }),
+      );
       expect(result).toEqual({
         accessToken: 'access-token-1',
         refreshToken: 'refresh-token-1',
         userId: 'user-1',
+        isNewUser: true,
+        onboardingStatus: 'NOT_STARTED',
+        onboardingStep: null,
+        roles: [],
+        permissions: [],
       });
       expect(redis.set).toHaveBeenCalledWith(
         'refresh:user-1',
@@ -765,6 +776,11 @@ describe('AuthService', () => {
         accessToken: 'access-raced',
         refreshToken: 'refresh-raced',
         userId: 'user-raced',
+        isNewUser: false,
+        onboardingStatus: 'NOT_STARTED',
+        onboardingStep: null,
+        roles: [],
+        permissions: [],
       });
     });
 

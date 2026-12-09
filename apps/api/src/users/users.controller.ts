@@ -20,9 +20,16 @@ import {
   AuthenticatedUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { CreateContactDto } from './dto/create-contact.dto';
 import { CreateGuardianDto } from './dto/create-guardian.dto';
 import { EscalationConfigDto } from './dto/escalation-config.dto';
+import {
+  RegisterDeviceDto,
+  RespondGuardianInviteDto,
+  SwitchActiveRoleDto,
+} from './dto/guardian-sharing.dto';
 import { OnboardingDto } from './dto/onboarding.dto';
 import { UpdateContactDto } from './dto/update-contact.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -53,13 +60,85 @@ export class UsersController {
   }
 
   @Patch('onboarding')
-  @ApiOperation({ summary: 'Update onboarding details (profession, gender, home location)' })
+  @ApiOperation({
+    summary: 'Update progressive onboarding (roles, occupation profiles, consents, home location)',
+  })
   @ApiResponse({ status: 200, description: 'User onboarding details updated' })
   updateOnboarding(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: OnboardingDto,
   ) {
     return this.usersService.updateOnboarding(user.userId, dto);
+  }
+
+  @Patch('active-role')
+  @ApiOperation({ summary: 'Switch active journey role among assigned user roles' })
+  @ApiResponse({ status: 200, description: 'Active role updated' })
+  @ApiResponse({ status: 403, description: 'Role not assigned to user' })
+  switchActiveRole(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SwitchActiveRoleDto,
+  ) {
+    return this.usersService.switchActiveRole(user.userId, dto);
+  }
+
+  @Get('driver-context')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('driver:tools')
+  @ApiOperation({ summary: 'Get driver-specific context (requires driver:tools permission)' })
+  @ApiResponse({ status: 200, description: 'Driver context returned' })
+  @ApiResponse({ status: 403, description: 'Missing driver:tools permission' })
+  getDriverContext(@CurrentUser() user: AuthenticatedUser) {
+    return this.usersService.getDriverContext(user.userId);
+  }
+
+  @Get('delivery-context')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('delivery:tools')
+  @ApiOperation({ summary: 'Get delivery partner context (requires delivery:tools permission)' })
+  @ApiResponse({ status: 200, description: 'Delivery context returned' })
+  @ApiResponse({ status: 403, description: 'Missing delivery:tools permission' })
+  getDeliveryContext(@CurrentUser() user: AuthenticatedUser) {
+    return this.usersService.getDeliveryContext(user.userId);
+  }
+
+  @Get('patterns')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('patterns:read')
+  @ApiOperation({
+    summary: 'Get explainable descriptive journey patterns (requires PATTERN_ANALYSIS consent)',
+  })
+  @ApiResponse({ status: 200, description: 'Descriptive journey patterns returned' })
+  getJourneyPatterns(@CurrentUser() user: AuthenticatedUser) {
+    return this.usersService.getJourneyPatterns(user.userId);
+  }
+
+  @Post('devices')
+  @ApiOperation({ summary: 'Register or update user device' })
+  @ApiResponse({ status: 201, description: 'Device registered' })
+  registerDevice(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: RegisterDeviceDto,
+  ) {
+    return this.usersService.registerDevice(user.userId, dto);
+  }
+
+  @Get('guardian-invites')
+  @ApiOperation({ summary: 'List incoming guardian invitations for the authenticated user' })
+  @ApiResponse({ status: 200, description: 'Guardian invites returned' })
+  listGuardianInvites(@CurrentUser() user: AuthenticatedUser) {
+    return this.usersService.listGuardianInvites(user.userId);
+  }
+
+  @Post('guardian-invites/:id/respond')
+  @ApiOperation({ summary: 'Accept or decline an incoming guardian invitation' })
+  @ApiResponse({ status: 200, description: 'Invitation response saved' })
+  respondToGuardianInvite(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: RespondGuardianInviteDto,
+  ) {
+    return this.usersService.respondToGuardianInvite(user.userId, id, dto);
   }
 
   @Get('guardians')

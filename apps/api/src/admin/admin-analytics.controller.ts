@@ -7,7 +7,9 @@ import {
 } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { AdminAnalyticsService } from './admin-analytics.service';
 import { AnalyticsQueryDto } from './dto/analytics-query.dto';
@@ -15,8 +17,9 @@ import { AnalyticsQueryDto } from './dto/analytics-query.dto';
 @ApiTags('Admin Analytics')
 @ApiBearerAuth()
 @Controller('admin/analytics')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 @Roles(Role.ADMIN)
+@RequirePermissions('admin:analytics:read')
 export class AdminAnalyticsController {
   constructor(private readonly analyticsService: AdminAnalyticsService) {}
 

@@ -152,6 +152,8 @@ describe('RoutingService', () => {
           { lat: 13.1986, lon: 77.7066 },
         ],
         costing: 'auto',
+        directions_type: 'maneuvers',
+        directions_options: { units: 'kilometers', language: 'en-US' },
       });
       expect(prisma.routeCache.upsert).toHaveBeenCalledWith({
         where: { tripId: 'trip-1' },
@@ -261,8 +263,14 @@ describe('RoutingService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('calculates safe route for women safety user: calls Valhalla twice, recommended uses pedestrian costing with use_lit: 0.9', async () => {
-      prisma.trip.findUnique.mockResolvedValue(baseTrip);
+    it('calculates safe route for women safety user: calls Valhalla thrice, recommended uses pedestrian costing with use_lit: 0.95', async () => {
+      prisma.trip.findUnique.mockResolvedValue({
+        ...baseTrip,
+        startLat: 19.865,
+        startLon: 75.318,
+        endLat: 19.874,
+        endLon: 75.324,
+      });
       prisma.user.findUnique.mockResolvedValue({
         id: 'user-1',
         profession: 'WOMEN_SAFETY',
@@ -282,14 +290,14 @@ describe('RoutingService', () => {
 
       const result = await service.calculateSafeRoute('trip-1', 'user-1');
 
-      expect(valhalla.route).toHaveBeenCalledTimes(2);
+      expect(valhalla.route).toHaveBeenCalledTimes(3);
       expect(valhalla.route).toHaveBeenCalledWith(
         expect.objectContaining({
           costing: 'pedestrian',
           costing_options: expect.objectContaining({
             pedestrian: expect.objectContaining({
-              use_lit: 0.9,
-              alley_factor: 3.0,
+              use_lit: 0.95,
+              alley_factor: 3.5,
               walking_speed: 4.5,
             }),
           }),
@@ -317,13 +325,13 @@ describe('RoutingService', () => {
 
       const result = await service.calculateSafeRoute('trip-1', 'user-1');
 
-      expect(valhalla.route).toHaveBeenCalledTimes(2);
+      expect(valhalla.route).toHaveBeenCalledTimes(3);
       expect(valhalla.route).toHaveBeenCalledWith(
         expect.objectContaining({
           costing: 'bicycle',
           costing_options: expect.objectContaining({
             bicycle: expect.objectContaining({
-              use_roads: 0.1,
+              use_roads: 0.35,
               avoid_bad_surfaces: 0.8,
               cycling_speed: 12,
               bicycle_type: 'hybrid',
@@ -350,12 +358,12 @@ describe('RoutingService', () => {
 
       const result = await service.calculateSafeRoute('trip-1', 'user-1');
 
-      expect(valhalla.route).toHaveBeenCalledTimes(2);
+      expect(valhalla.route).toHaveBeenCalledTimes(3);
       expect(valhalla.route).toHaveBeenCalledWith(
         expect.objectContaining({
           costing: 'auto',
           costing_options: expect.objectContaining({
-            auto: expect.objectContaining({ use_distance: 0.3 }),
+            auto: expect.objectContaining({ use_distance: 0.15 }),
           }),
         }),
       );

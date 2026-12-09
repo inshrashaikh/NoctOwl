@@ -8,7 +8,12 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { Prisma, Role } from '@prisma/client';
+import {
+  AppRoleCode,
+  OnboardingStatus,
+  Prisma,
+  Role,
+} from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -134,7 +139,16 @@ export class AuthService {
     rawPhone: string,
     otp: string,
     requestId: string,
-  ): Promise<TokenPair & { userId: string }> {
+  ): Promise<
+    TokenPair & {
+      userId: string;
+      isNewUser: boolean;
+      onboardingStatus: OnboardingStatus;
+      onboardingStep: string | null;
+      roles: AppRoleCode[];
+      permissions: string[];
+    }
+  > {
     const phone = normalizePhoneToE164(rawPhone);
 
     if (
@@ -170,7 +184,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired OTP');
     }
 
-    const user = await this.findOrCreateUser(phone);
+    const { user, isNewUser } = await this.findOrCreateUser(phone);
     if (user.active === false) {
       throw new UnauthorizedException('User account is deactivated');
     }
@@ -180,9 +194,32 @@ export class AuthService {
       user.role,
       user.tokenVersion,
     );
+
+    const roleRecords = Array.isArray(
+      (user as { userRoles?: Array<{ role: { code: AppRoleCode; permissions?: Array<{ permission: { code: string } }> } }> }).userRoles,
+    )
+      ? (user as { userRoles: Array<{ role: { code: AppRoleCode; permissions?: Array<{ permission: { code: string } }> } }> }).userRoles
+      : [];
+    const roles = roleRecords.map((ur) => ur.role.code);
+    const permissions = Array.from(
+      new Set(
+        roleRecords.flatMap((ur) =>
+          (ur.role.permissions ?? []).map((rp) => rp.permission.code),
+        ),
+      ),
+    );
+
     return {
       ...tokens,
       userId: user.id,
+      isNewUser,
+      onboardingStatus:
+        (user as { onboardingStatus?: OnboardingStatus }).onboardingStatus ??
+        OnboardingStatus.NOT_STARTED,
+      onboardingStep:
+        (user as { onboardingStep?: string | null }).onboardingStep ?? null,
+      roles,
+      permissions,
     };
   }
 
@@ -239,23 +276,48 @@ export class AuthService {
   }
 
   private async findOrCreateUser(phone: string) {
-    const existing = await this.prisma.user.findUnique({ where: { phone } });
+    const includeRoles = {
+      userRoles: {
+        where: { isActive: true },
+        select: {
+          role: {
+            select: {
+              code: true,
+              permissions: {
+                select: { permission: { select: { code: true } } },
+              },
+            },
+          },
+        },
+      },
+    };
+    const existing = await this.prisma.user.findUnique({
+      where: { phone },
+      include: includeRoles,
+    });
     if (existing) {
-      return existing;
+      return { user: existing, isNewUser: false };
     }
 
     try {
-      return await this.prisma.user.create({
+      const created = await this.prisma.user.create({
         data: {
           phone,
+          onboardingStatus: OnboardingStatus.NOT_STARTED,
+          onboardingStep: 'ROLE_SELECTION',
           profile: { create: {} },
         },
+        include: includeRoles,
       });
+      return { user: created, isNewUser: true };
     } catch (error: unknown) {
       if (this.isUniqueConstraintViolation(error)) {
-        const raced = await this.prisma.user.findUnique({ where: { phone } });
+        const raced = await this.prisma.user.findUnique({
+          where: { phone },
+          include: includeRoles,
+        });
         if (raced) {
-          return raced;
+          return { user: raced, isNewUser: false };
         }
       }
       throw error;
