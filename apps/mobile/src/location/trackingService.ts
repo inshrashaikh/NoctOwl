@@ -138,8 +138,14 @@ export async function startTripTracking(tripId: string): Promise<void> {
 
   harshEventDetector.start(async (type) => {
     const loc = useTripStore.getState().latestLocation;
-    const lat = loc?.lat ?? 19.8762;
-    const lon = loc?.lon ?? 75.3433;
+    const lastKnown =
+      loc ??
+      (await Location.getLastKnownPositionAsync().catch(() => null))?.coords;
+    if (!lastKnown) {
+      return;
+    }
+    const lat = 'lat' in lastKnown ? lastKnown.lat : lastKnown.latitude;
+    const lon = 'lon' in lastKnown ? lastKnown.lon : lastKnown.longitude;
     const timestampIso = new Date().toISOString();
 
     await enqueue(

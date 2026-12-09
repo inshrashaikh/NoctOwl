@@ -5,17 +5,90 @@ import {
   setAuthValue,
 } from '../db/queue';
 
+export type OnboardingStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
+
+const SECURE_ACCESS_KEY = 'noctowl_access_token';
+const SECURE_REFRESH_KEY = 'noctowl_refresh_token';
+
+interface SecureStoreModule {
+  setItemAsync?: (key: string, value: string) => Promise<void>;
+  getItemAsync?: (key: string) => Promise<string | null>;
+  deleteItemAsync?: (key: string) => Promise<void>;
+}
+
+function loadSecureStore(): SecureStoreModule | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('expo-secure-store') as SecureStoreModule;
+  } catch {
+    return null;
+  }
+}
+
+async function setSecureToken(key: string, value: string): Promise<void> {
+  try {
+    const SecureStore = loadSecureStore();
+    if (SecureStore && typeof SecureStore.setItemAsync === 'function') {
+      await SecureStore.setItemAsync(key, value);
+      return;
+    }
+  } catch {
+    // Fallback to SQLite if SecureStore is unavailable in test/web env
+  }
+  await setAuthValue(key, value);
+}
+
+async function getSecureToken(key: string): Promise<string | null> {
+  try {
+    const SecureStore = loadSecureStore();
+    if (SecureStore && typeof SecureStore.getItemAsync === 'function') {
+      const val = await SecureStore.getItemAsync(key);
+      if (val !== null) return val;
+    }
+  } catch {
+    // Fallback
+  }
+  return getAuthValue(key);
+}
+
+async function deleteSecureToken(key: string): Promise<void> {
+  try {
+    const SecureStore = loadSecureStore();
+    if (SecureStore && typeof SecureStore.deleteItemAsync === 'function') {
+      await SecureStore.deleteItemAsync(key);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
 export interface AuthState {
   accessToken: string | null;
   refreshToken: string | null;
   userId: string | null;
   phone: string | null;
+  apiBaseUrl: string;
+  onboardingStatus: OnboardingStatus;
+  activeRoleCode: string | null;
+  roles: string[];
+  permissions: string[];
   hydrated: boolean;
+  setApiBaseUrl: (url: string) => Promise<void>;
   setAuth: (params: {
     accessToken: string;
     refreshToken: string;
     userId: string;
     phone?: string;
+    onboardingStatus?: OnboardingStatus;
+    activeRoleCode?: string | null;
+    roles?: string[];
+    permissions?: string[];
+  }) => Promise<void>;
+  setProfileMeta: (meta: {
+    onboardingStatus?: OnboardingStatus;
+    activeRoleCode?: string | null;
+    roles?: string[];
+    permissions?: string[];
   }) => Promise<void>;
   clearAuth: () => Promise<void>;
   hydrateFromDb: () => Promise<void>;
@@ -26,47 +99,125 @@ export const useAuthStore = create<AuthState>((set) => ({
   refreshToken: null,
   userId: null,
   phone: null,
+  apiBaseUrl: process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:3000',
+  onboardingStatus: 'NOT_STARTED',
+  activeRoleCode: null,
+  roles: [],
+  permissions: [],
   hydrated: false,
 
-  setAuth: async ({ accessToken, refreshToken, userId, phone }) => {
-    await setAuthValue('accessToken', accessToken);
-    await setAuthValue('refreshToken', refreshToken);
-    await setAuthValue('userId', userId);
-    if (phone) {
-      await setAuthValue('phone', phone);
-    }
+  setApiBaseUrl: async (url: string) => {
+    const normalized = url.trim().replace(/\/+$/, '');
+    if (!normalized) return;
+    await setAuthValue('apiBaseUrl', normalized);
+    set({ apiBaseUrl: normalized });
+  },
+
+  setAuth: async ({
+    accessToken,
+    refreshToken,
+    userId,
+    phone,
+    onboardingStatus,
+    activeRoleCode,
+    roles,
+    permissions,
+  }) => {
+    await Promise.all([
+      setSecureToken(SECURE_ACCESS_KEY, accessToken),
+      setSecureToken(SECURE_REFRESH_KEY, refreshToken),
+      setAuthValue('userId', userId),
+      ...(phone ? [setAuthValue('phone', phone)] : []),
+      ...(onboardingStatus
+        ? [setAuthValue('onboardingStatus', onboardingStatus)]
+        : []),
+    ]);
 
     set((prev) => ({
       accessToken,
       refreshToken,
       userId,
       phone: phone ?? prev.phone,
+      onboardingStatus: onboardingStatus ?? prev.onboardingStatus,
+      activeRoleCode:
+        activeRoleCode !== undefined ? activeRoleCode : prev.activeRoleCode,
+      roles: roles ?? prev.roles,
+      permissions: permissions ?? prev.permissions,
       hydrated: true,
     }));
   },
 
+  setProfileMeta: async (meta) => {
+    if (meta.onboardingStatus) {
+      await setAuthValue('onboardingStatus', meta.onboardingStatus);
+    }
+    set((prev) => ({
+      onboardingStatus: meta.onboardingStatus ?? prev.onboardingStatus,
+      activeRoleCode:
+        meta.activeRoleCode !== undefined
+          ? meta.activeRoleCode
+          : prev.activeRoleCode,
+      roles: meta.roles ?? prev.roles,
+      permissions: meta.permissions ?? prev.permissions,
+    }));
+  },
+
   clearAuth: async () => {
-    await clearAuthValues();
+    await Promise.all([
+      deleteSecureToken(SECURE_ACCESS_KEY),
+      deleteSecureToken(SECURE_REFRESH_KEY),
+      clearAuthValues(),
+    ]);
     set({
       accessToken: null,
       refreshToken: null,
       userId: null,
       phone: null,
+      onboardingStatus: 'NOT_STARTED',
+      activeRoleCode: null,
+      roles: [],
+      permissions: [],
       hydrated: true,
     });
   },
 
   hydrateFromDb: async () => {
     try {
-      const [accessToken, refreshToken, userId, phone] = await Promise.all([
-        getAuthValue('accessToken'),
-        getAuthValue('refreshToken'),
+      const [
+        accessToken,
+        refreshToken,
+        userId,
+        phone,
+        onboardingStatusRaw,
+        savedApiBaseUrl,
+      ] = await Promise.all([
+        getSecureToken(SECURE_ACCESS_KEY).then(
+          async (v) => v ?? (await getAuthValue('accessToken')),
+        ),
+        getSecureToken(SECURE_REFRESH_KEY).then(
+          async (v) => v ?? (await getAuthValue('refreshToken')),
+        ),
         getAuthValue('userId'),
         getAuthValue('phone'),
+        getAuthValue('onboardingStatus'),
+        getAuthValue('apiBaseUrl'),
       ]);
-      set({ accessToken, refreshToken, userId, phone, hydrated: true });
+      const onboardingStatus: OnboardingStatus =
+        onboardingStatusRaw === 'COMPLETED' ||
+        onboardingStatusRaw === 'IN_PROGRESS'
+          ? onboardingStatusRaw
+          : 'NOT_STARTED';
+      set((prev) => ({
+        accessToken,
+        refreshToken,
+        userId,
+        phone,
+        apiBaseUrl: savedApiBaseUrl || prev.apiBaseUrl,
+        onboardingStatus,
+        hydrated: true,
+      }));
     } catch (error: unknown) {
-      console.warn('Failed to hydrate auth from SQLite:', error);
+      console.warn('Failed to hydrate auth:', error);
       set({ hydrated: true });
     }
   },

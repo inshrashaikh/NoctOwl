@@ -1,4 +1,21 @@
 import { apiClient } from './client';
+import type { OnboardingStatus } from '../store/authStore';
+
+export type AppRoleCode =
+  | 'DRIVER'
+  | 'DELIVERY_PARTNER'
+  | 'NURSE'
+  | 'DOCTOR'
+  | 'HOSPITAL_STAFF'
+  | 'SECURITY_GUARD'
+  | 'NIGHT_SHIFT_WORKER'
+  | 'STUDENT'
+  | 'GENERAL_COMMUTER'
+  | 'PASSENGER'
+  | 'GUARDIAN'
+  | 'ADMIN';
+
+export type ShiftType = 'DAY' | 'EVENING' | 'NIGHT' | 'ROTATIONAL';
 
 export interface GuardianItem {
   id: string;
@@ -7,6 +24,7 @@ export interface GuardianItem {
   phone: string;
   relation?: string;
   priority: number;
+  status?: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'REVOKED';
   createdAt: string;
 }
 
@@ -18,6 +36,33 @@ export interface EscalationConfig {
   callDelay?: number;
 }
 
+export interface OccupationProfileInput {
+  roleCode: AppRoleCode;
+  workplaceName?: string;
+  workplaceType?: string;
+  workLocation?: string;
+  shiftType?: ShiftType;
+  deliveryPlatform?: string;
+  workCategory?: string;
+  driverCategory?: string;
+  vehicleType?: string;
+  institution?: string;
+  travelPurpose?: string;
+}
+
+export interface RoutePreferences {
+  preferWellLit?: boolean;
+  preferPublicRoads?: boolean;
+  avoidIsolated?: boolean;
+  womenFocusedSafety?: boolean;
+}
+
+export interface ConsentInput {
+  consentType: string;
+  granted: boolean;
+  version?: string;
+}
+
 export interface UserProfile {
   id: string;
   phone: string;
@@ -26,6 +71,14 @@ export interface UserProfile {
   gender?: string | null;
   homeLat?: number | null;
   homeLon?: number | null;
+  onboardingStatus?: OnboardingStatus;
+  onboardingStep?: string | null;
+  activeRoleCode?: AppRoleCode | null;
+  roles?: AppRoleCode[];
+  permissions?: string[];
+  routePreferences?: RoutePreferences | null;
+  occupationProfiles?: OccupationProfileInput[];
+  consents?: ConsentInput[];
   escalationConfig?: EscalationConfig | null;
   guardians?: GuardianItem[];
 }
@@ -36,12 +89,29 @@ export async function getProfile(): Promise<UserProfile> {
 }
 
 export async function updateOnboarding(data: {
-  profession: string;
-  gender: string;
+  name?: string;
+  profession?: string;
+  gender?: string;
   homeLat?: number;
   homeLon?: number;
+  roles?: AppRoleCode[];
+  activeRoleCode?: AppRoleCode;
+  occupationProfiles?: OccupationProfileInput[];
+  routePreferences?: RoutePreferences;
+  consents?: ConsentInput[];
+  onboardingStep?: string;
+  complete?: boolean;
 }): Promise<UserProfile> {
   const res = await apiClient.patch<UserProfile>('/users/me/onboarding', data);
+  return res.data;
+}
+
+export async function switchActiveRole(
+  roleCode: AppRoleCode,
+): Promise<UserProfile> {
+  const res = await apiClient.patch<UserProfile>('/users/me/active-role', {
+    roleCode,
+  });
   return res.data;
 }
 

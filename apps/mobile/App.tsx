@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { getProfile } from './src/api/users';
 import { socketClient } from './src/realtime/socketClient';
 import { ContactsScreen } from './src/screens/ContactsScreen';
 import { GuardiansScreen } from './src/screens/GuardiansScreen';
@@ -30,8 +31,10 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export default function App(): React.JSX.Element {
   const accessToken = useAuthStore((state) => state.accessToken);
+  const onboardingStatus = useAuthStore((state) => state.onboardingStatus);
   const hydrated = useAuthStore((state) => state.hydrated);
   const hydrateFromDb = useAuthStore((state) => state.hydrateFromDb);
+  const setProfileMeta = useAuthStore((state) => state.setProfileMeta);
 
   useEffect(() => {
     void hydrateFromDb();
@@ -46,11 +49,22 @@ export default function App(): React.JSX.Element {
     socketClient.connect(accessToken);
     const stopScheduler = startSyncScheduler();
 
+    void getProfile()
+      .then((profile) =>
+        setProfileMeta({
+          onboardingStatus: profile.onboardingStatus ?? 'NOT_STARTED',
+          activeRoleCode: profile.activeRoleCode ?? null,
+          roles: profile.roles ?? [],
+          permissions: profile.permissions ?? [],
+        }),
+      )
+      .catch(() => undefined);
+
     return () => {
       stopScheduler();
       socketClient.disconnect();
     };
-  }, [accessToken]);
+  }, [accessToken, setProfileMeta]);
 
   if (!hydrated) {
     return (
@@ -72,43 +86,58 @@ export default function App(): React.JSX.Element {
         }}
       >
         {accessToken ? (
-          <>
-            <Stack.Screen
-              name="TripList"
-              component={TripListScreen}
-              options={{ title: 'NoctOwl Trips' }}
-            />
-            <Stack.Screen
-              name="Onboarding"
-              component={OnboardingScreen}
-              options={{ title: 'Safety Profile Setup' }}
-            />
-            <Stack.Screen
-              name="Guardians"
-              component={GuardiansScreen}
-              options={{ title: 'Guardians & Escalation' }}
-            />
-            <Stack.Screen
-              name="TripDetail"
-              component={TripDetailScreen}
-              options={{ title: 'Trip Protection' }}
-            />
-            <Stack.Screen
-              name="LiveMap"
-              component={LiveMapScreen}
-              options={{ title: 'Live Map & Safe Zones' }}
-            />
-            <Stack.Screen
-              name="Contacts"
-              component={ContactsScreen}
-              options={{ title: 'Emergency Contacts' }}
-            />
-            <Stack.Screen
-              name="SafetyBot"
-              component={SafetyBotScreen}
-              options={{ title: 'NoctOwl Bot', headerShown: false }}
-            />
-          </>
+          onboardingStatus !== 'COMPLETED' ? (
+            <>
+              <Stack.Screen
+                name="Onboarding"
+                component={OnboardingScreen}
+                options={{ title: 'Safety Profile Setup' }}
+              />
+              <Stack.Screen
+                name="TripList"
+                component={TripListScreen}
+                options={{ title: 'NoctOwl Trips' }}
+              />
+            </>
+          ) : (
+            <>
+              <Stack.Screen
+                name="TripList"
+                component={TripListScreen}
+                options={{ title: 'NoctOwl Trips' }}
+              />
+              <Stack.Screen
+                name="Onboarding"
+                component={OnboardingScreen}
+                options={{ title: 'Safety Profile Setup' }}
+              />
+              <Stack.Screen
+                name="Guardians"
+                component={GuardiansScreen}
+                options={{ title: 'Guardians & Escalation' }}
+              />
+              <Stack.Screen
+                name="TripDetail"
+                component={TripDetailScreen}
+                options={{ title: 'Trip Protection' }}
+              />
+              <Stack.Screen
+                name="LiveMap"
+                component={LiveMapScreen}
+                options={{ title: 'Live Map & Safe Zones' }}
+              />
+              <Stack.Screen
+                name="Contacts"
+                component={ContactsScreen}
+                options={{ title: 'Emergency Contacts' }}
+              />
+              <Stack.Screen
+                name="SafetyBot"
+                component={SafetyBotScreen}
+                options={{ title: 'NoctOwl Bot', headerShown: false }}
+              />
+            </>
+          )
         ) : (
           <Stack.Screen
             name="Login"

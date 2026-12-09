@@ -1,5 +1,9 @@
 import NetInfo from '@react-native-community/netinfo';
-import { API_BASE_URL, refreshAuthSession } from '../api/client';
+import {
+  API_BASE_URL,
+  getApiBaseUrl,
+  refreshAuthSession,
+} from '../api/client';
 import {
   clearSynced,
   getPending,
@@ -96,8 +100,10 @@ async function performFlush(
 
   const fetchImpl = deps.fetchFn ?? fetch;
 
+  const baseUrl =
+    typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : API_BASE_URL;
   const postBatch = (bearerToken: string): Promise<Response> =>
-    fetchImpl(`${API_BASE_URL}/sync/batch`, {
+    fetchImpl(`${baseUrl}/sync/batch`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

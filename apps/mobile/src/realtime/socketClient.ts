@@ -1,5 +1,9 @@
 import { io, Socket } from 'socket.io-client';
-import { API_BASE_URL, refreshAuthSession } from '../api/client';
+import {
+  API_BASE_URL,
+  getApiBaseUrl,
+  refreshAuthSession,
+} from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { useBotStore } from '../store/botStore';
 import {
@@ -76,7 +80,9 @@ class TrackingSocketClient {
       return;
     }
 
-    this.socket = io(`${API_BASE_URL}/tracking`, {
+    const baseUrl =
+      typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : API_BASE_URL;
+    this.socket = io(`${baseUrl}/tracking`, {
       auth: (cb) => {
         const latestToken = useAuthStore.getState().accessToken ?? token;
         cb({ token: latestToken });

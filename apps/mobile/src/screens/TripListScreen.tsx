@@ -9,7 +9,9 @@ import {
   Text,
   View,
 } from 'react-native';
+import { AxiosError } from 'axios';
 import { logoutApi } from '../api/auth';
+import { getApiBaseUrl } from '../api/client';
 import { createTrip, listTrips } from '../api/trips';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuthStore } from '../store/authStore';
@@ -47,8 +49,17 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
       });
       setTrips([created, ...trips]);
       navigation.navigate('TripDetail', { tripId: created.id });
-    } catch {
-      Alert.alert('Error', 'Failed to create trip.');
+    } catch (err: unknown) {
+      const axiosErr = err as AxiosError<{ message?: string | string[] }>;
+      const status = axiosErr.response?.status;
+      const serverMsg = axiosErr.response?.data?.message;
+      const detail = Array.isArray(serverMsg)
+        ? serverMsg.join(', ')
+        : serverMsg ||
+          (status
+            ? `Server returned HTTP ${status}`
+            : `Cannot reach ${getApiBaseUrl()}. If using USB, re-run adb reverse tcp:3000 tcp:3000.`);
+      Alert.alert('Failed to Create Trip', detail);
     }
   };
 

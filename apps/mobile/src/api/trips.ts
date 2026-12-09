@@ -130,26 +130,60 @@ export async function getTripEta(tripId: string): Promise<TripEtaResponse> {
   }
 }
 
+export interface RouteManeuver {
+  instruction: string;
+  lengthKm: number;
+  timeSeconds: number;
+  type: number;
+  streetNames?: string[];
+  beginShapeIndex?: number;
+  endShapeIndex?: number;
+}
+
 export interface RouteLeg {
   summary: { length: number; time: number };
   shape: string;
+  maneuvers?: RouteManeuver[];
 }
 
 export interface RouteDetail {
   tripId: string;
+  kind?: 'safety_prioritized' | 'balanced' | 'shortest';
+  label?: string;
   distanceKm: number;
   etaMinutes: number;
   routeSummary: { length: number; time: number };
   legs: RouteLeg[];
   cached: boolean;
   recommended?: boolean;
+  riskScore?: number | null;
+  dataConfidence?: number;
+  riskFactors?: string[];
+  blackSpotsOnRoute?: number;
+  scoringVersion?: string;
+  publicPresence?: {
+    method: string;
+    visibilityScore: number;
+    lightingSummary: string;
+    safeZonesNearby: number;
+    limitation: string;
+  };
 }
 
 export interface SafeRouteResponse {
   tripId: string;
   recommended: RouteDetail;
   shortest: RouteDetail;
+  balanced?: RouteDetail;
+  alternatives?: RouteDetail[];
+  coverage?: {
+    supported: boolean;
+    city: string;
+    limitationNotice?: string;
+  };
   riskScore: number;
+  dataConfidence?: number;
+  scoringVersion?: string;
   riskFactors: string[];
   blackSpotsOnRoute?: number;
   fallback?: boolean;

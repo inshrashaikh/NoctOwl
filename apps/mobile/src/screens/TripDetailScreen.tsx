@@ -196,7 +196,7 @@ export function TripDetailScreen({
       setActiveTrip(updated);
       socketClient.joinTrip(tripId);
       await startTripTracking(tripId);
-      Alert.alert('Navigation Started', 'Live tracking and route deviation monitoring active.');
+      navigation.navigate('LiveMap', { tripId });
     } catch {
       await enqueue('TRIP_STATUS', { tripId, status: 'ACTIVE' });
       Alert.alert('Queued Offline', 'Trip start queued for offline sync.');
@@ -414,7 +414,15 @@ export function TripDetailScreen({
           {/* Map Display when route exists */}
           {safeRouteData && (
             <View style={styles.mapCard}>
-              <Text style={styles.cardTitle}>Route Comparison (Safety vs Shortest)</Text>
+              <Text style={styles.cardTitle}>
+                Route Alternatives (Safety · Balanced · Shortest)
+              </Text>
+
+              {safeRouteData.coverage && !safeRouteData.coverage.supported && (
+                <Text style={{ color: '#FBBF24', fontSize: 12, marginBottom: 8 }}>
+                  {safeRouteData.coverage.limitationNotice}
+                </Text>
+              )}
 
               {/* Map Preview */}
               <View style={styles.mapContainer}>
@@ -456,30 +464,57 @@ export function TripDetailScreen({
                 </MapLibreMap>
               </View>
 
-              {/* Map Legend */}
+              {/* Route Alternatives Legend */}
               <View style={styles.legendContainer}>
-                <View style={styles.legendItem}>
-                  <View style={[styles.legendDot, { backgroundColor: '#22C55E' }]} />
-                  <Text style={styles.legendText}>Recommended (safety-weighted)</Text>
-                  <Text style={styles.legendDetail}>
-                    {safeRouteData.recommended.distanceKm} km · {safeRouteData.recommended.etaMinutes} min
-                  </Text>
-                </View>
-
-                <View style={styles.legendItem}>
-                  <View style={[styles.legendDot, { backgroundColor: '#9CA3AF' }]} />
-                  <Text style={styles.legendText}>Shortest</Text>
-                  <Text style={styles.legendDetail}>
-                    {safeRouteData.shortest.distanceKm} km · {safeRouteData.shortest.etaMinutes} min
-                  </Text>
-                </View>
+                {(safeRouteData.alternatives && safeRouteData.alternatives.length > 0
+                  ? safeRouteData.alternatives
+                  : [safeRouteData.recommended, safeRouteData.shortest]
+                ).map((alt, idx) => {
+                  const dotColor =
+                    alt.kind === 'shortest'
+                      ? '#9CA3AF'
+                      : alt.kind === 'balanced'
+                        ? '#F59E0B'
+                        : '#22C55E';
+                  return (
+                    <View key={`${alt.kind ?? idx}`} style={styles.legendItem}>
+                      <View
+                        style={[styles.legendDot, { backgroundColor: dotColor }]}
+                      />
+                      <Text style={styles.legendText}>
+                        {alt.label ?? (alt.recommended ? 'Safety-Prioritized' : 'Shortest')}
+                        {alt.riskScore !== null && alt.riskScore !== undefined
+                          ? ` · Risk ${Math.round(alt.riskScore * 100)}%`
+                          : ''}
+                        {alt.dataConfidence !== undefined
+                          ? ` · Conf ${Math.round(alt.dataConfidence * 100)}%`
+                          : ''}
+                      </Text>
+                      <Text style={styles.legendDetail}>
+                        {alt.distanceKm} km · {alt.etaMinutes} min
+                      </Text>
+                    </View>
+                  );
+                })}
               </View>
 
               {/* Risk Assessment Summary */}
               <View style={styles.riskCard}>
                 <Text style={styles.riskHeader}>
-                  Risk Score: {safeRouteData.riskScore} / 5.0
+                  Estimated Risk: {Math.round(safeRouteData.riskScore * 100)}%
+                  {safeRouteData.dataConfidence !== undefined
+                    ? ` (Confidence ${Math.round(safeRouteData.dataConfidence * 100)}%)`
+                    : ''}
                 </Text>
+                {safeRouteData.recommended.publicPresence && (
+                  <Text style={styles.riskFactor}>
+                    Lighting: {safeRouteData.recommended.publicPresence.lightingSummary} · Visibility:{' '}
+                    {Math.round(
+                      safeRouteData.recommended.publicPresence.visibilityScore * 100,
+                    )}
+                    % (proxy)
+                  </Text>
+                )}
                 {safeRouteData.blackSpotsOnRoute !== undefined &&
                   safeRouteData.blackSpotsOnRoute > 0 && (
                     <Text

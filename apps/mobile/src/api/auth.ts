@@ -21,17 +21,28 @@ export async function requestOtp(phone: string): Promise<{ requestId: string }> 
   }
 }
 
+export interface VerifyOtpResponse {
+  accessToken: string;
+  refreshToken: string;
+  userId: string;
+  isNewUser?: boolean;
+  onboardingStatus?: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
+  onboardingStep?: string | null;
+  roles?: string[];
+  permissions?: string[];
+}
+
 export async function verifyOtp(
   phone: string,
   otp: string,
   requestId: string,
-): Promise<{ accessToken: string; refreshToken: string; userId: string }> {
+): Promise<VerifyOtpResponse> {
   try {
-    const res = await apiClient.post<{
-      accessToken: string;
-      refreshToken: string;
-      userId: string;
-    }>('/auth/otp/verify', { phone, otp, requestId });
+    const res = await apiClient.post<VerifyOtpResponse>('/auth/otp/verify', {
+      phone,
+      otp,
+      requestId,
+    });
     return res.data;
   } catch (error: unknown) {
     console.error('verifyOtp failed:', error);
