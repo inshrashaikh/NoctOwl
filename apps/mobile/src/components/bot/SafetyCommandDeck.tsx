@@ -156,6 +156,7 @@ interface SafetyCommandDeckProps {
   onPlanJourney: () => void;
   onInspectTwin: () => void;
   onRunSimulation: () => void;
+  onOpenNightMap?: () => void;
 }
 
 function ShieldIcon({ color }: { color: string }): React.JSX.Element {
@@ -298,6 +299,7 @@ export function SafetyCommandDeck({
   onPlanJourney,
   onInspectTwin,
   onRunSimulation,
+  onOpenNightMap,
 }: SafetyCommandDeckProps): React.JSX.Element {
   const riskView = deriveRiskVisual(latestRisk, isOnline);
 
@@ -591,6 +593,22 @@ export function SafetyCommandDeck({
           </Text>
           <Text style={styles.copilotTitle}>What-If Drill</Text>
         </Pressable>
+
+        {onOpenNightMap ? (
+          <Pressable
+            style={({ pressed }) => [
+              styles.copilotChip,
+              pressed ? styles.cardPressed : null,
+            ]}
+            onPress={onOpenNightMap}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.copilotEyebrow, { color: '#22D3EE' }]}>
+              LIVE MAP
+            </Text>
+            <Text style={styles.copilotTitle}>Night Map</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

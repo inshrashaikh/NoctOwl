@@ -60,4 +60,10 @@ CREATE TABLE IF NOT EXISTS bot_messages (
 
 CREATE INDEX IF NOT EXISTS idx_bot_messages_session
   ON bot_messages (session_id, created_at);
+
+CREATE TABLE IF NOT EXISTS cached_night_intelligence (
+  cache_key TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `;

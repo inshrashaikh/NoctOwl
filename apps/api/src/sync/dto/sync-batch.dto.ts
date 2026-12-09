@@ -15,6 +15,7 @@ export enum SyncActionType {
   GEOFENCE_CHECK = 'GEOFENCE_CHECK',
   EMERGENCY = 'EMERGENCY',
   HARSH_EVENT = 'HARSH_EVENT',
+  COMMUNITY_REPORT = 'COMMUNITY_REPORT',
 }
 
 export class SyncActionDto {

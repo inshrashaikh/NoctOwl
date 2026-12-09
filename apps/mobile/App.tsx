@@ -9,6 +9,7 @@ import { ContactsScreen } from './src/screens/ContactsScreen';
 import { GuardiansScreen } from './src/screens/GuardiansScreen';
 import { LiveMapScreen } from './src/screens/LiveMapScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { NightIntelligenceMapScreen } from './src/screens/NightIntelligenceMapScreen';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { SafetyBotScreen } from './src/screens/SafetyBotScreen';
 import { TripDetailScreen } from './src/screens/TripDetailScreen';
@@ -25,6 +26,9 @@ export type RootStackParamList = {
   Contacts: undefined;
   Guardians: undefined;
   SafetyBot: { tripId?: string } | undefined;
+  NightIntelligenceMap:
+    | { initialLat?: number; initialLon?: number; focusLayer?: string }
+    | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -135,6 +139,11 @@ export default function App(): React.JSX.Element {
                 name="SafetyBot"
                 component={SafetyBotScreen}
                 options={{ title: 'NoctOwl Bot', headerShown: false }}
+              />
+              <Stack.Screen
+                name="NightIntelligenceMap"
+                component={NightIntelligenceMapScreen}
+                options={{ title: 'Night Intelligence Map', headerShown: false }}
               />
             </>
           )

@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Reflector } from "@nestjs/core";
-import { Prisma, Role } from "@prisma/client";
+import { AppRoleCode, OnboardingStatus, Prisma, Role } from "@prisma/client";
 import { AdminAnalyticsController } from "./admin/admin-analytics.controller";
 import { AdminAnalyticsService } from "./admin/admin-analytics.service";
 import { AdminTripsController } from "./admin/admin-trips.controller";
@@ -100,6 +100,13 @@ describe("Controllers, Guards & Strategy Unit Tests", () => {
       active: boolean;
       role: Role;
       tokenVersion: number;
+      onboardingStatus?: OnboardingStatus;
+      userRoles?: Array<{
+        role: {
+          code: AppRoleCode;
+          permissions: Array<{ permission: { code: string } }>;
+        };
+      }>;
     };
 
     const createStrategy = (findUnique?: jest.Mock): JwtStrategy => {
@@ -125,16 +132,36 @@ describe("Controllers, Guards & Strategy Unit Tests", () => {
     });
 
     beforeEach(() => {
-      userState = { active: true, role: Role.USER, tokenVersion: 2 };
+      userState = {
+        active: true,
+        role: Role.USER,
+        tokenVersion: 2,
+        onboardingStatus: OnboardingStatus.COMPLETED,
+        userRoles: [],
+      };
     });
 
-    it("revalidates the user and returns the current role", async () => {
+    it("revalidates the user and returns the current role, RBAC roles, and permissions", async () => {
       userState.role = Role.ADMIN;
+      userState.userRoles = [
+        {
+          role: {
+            code: AppRoleCode.ADMIN,
+            permissions: [
+              { permission: { code: "admin:analytics:read" } },
+              { permission: { code: "navigation:use" } },
+            ],
+          },
+        },
+      ];
 
       await expect(createStrategy().validate(accessPayload())).resolves.toEqual(
         {
           userId: "u1",
           role: Role.ADMIN,
+          roles: [AppRoleCode.ADMIN],
+          permissions: ["admin:analytics:read", "navigation:use"],
+          onboardingStatus: OnboardingStatus.COMPLETED,
         },
       );
     });

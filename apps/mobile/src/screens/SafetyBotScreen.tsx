@@ -1371,6 +1371,13 @@ export function SafetyBotScreen({
                   setToolsOpen(false);
                   void sendUserMessage('Simulate network loss');
                 }}
+                onOpenNightMap={() => {
+                  setToolsOpen(false);
+                  navigation.navigate('NightIntelligenceMap', {
+                    initialLat: latestLocation?.lat,
+                    initialLon: latestLocation?.lon,
+                  });
+                }}
               />
             </ScrollView>
           </View>

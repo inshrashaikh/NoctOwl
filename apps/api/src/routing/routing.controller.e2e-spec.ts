@@ -89,7 +89,7 @@ describe('RoutingController (e2e)', () => {
     expect(safeRouteRes.body.shortest.recommended).toBe(false);
     expect(safeRouteRes.body.shortest.legs[0].shape).toBeDefined();
     expect(safeRouteRes.body.riskScore).toBeDefined();
-    expect(valhallaMock.route).toHaveBeenCalledTimes(2);
+    expect(valhallaMock.route).toHaveBeenCalledTimes(3);
 
     // Non-owned trip safe-route returns 403
     const anotherUser = await authenticateTestUser(app);

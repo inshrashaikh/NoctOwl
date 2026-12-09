@@ -94,6 +94,14 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
         </Pressable>
         <Pressable
           style={styles.botButton}
+          onPress={() => navigation.navigate('NightIntelligenceMap')}
+          accessibilityRole="button"
+          accessibilityLabel="Open Night Intelligence Map"
+        >
+          <Text style={styles.botButtonText}>Night Map</Text>
+        </Pressable>
+        <Pressable
+          style={styles.botButton}
           onPress={() => navigation.navigate('SafetyBot')}
           accessibilityRole="button"
           accessibilityLabel="Open NoctOwl Bot safety assistant"
