@@ -41,6 +41,8 @@ model User {
   devices               UserDevice[]
   ownedTripShares       TripShare[]         @relation("TripShareOwner")
   guardianTripShares    TripShare[]         @relation("TripShareGuardian")
+  communityReports      CommunityReport[]
+  reportFlags           ReportAbuseFlag[]
 }
 
 model Profile {
@@ -600,4 +602,183 @@ model ScoringConfig {
   weights   Json
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
+}
+
+enum ReportCategory {
+  POOR_LIGHTING
+  ROAD_HAZARD
+  BROKEN_STREETLIGHT
+  UNSAFE_INFRASTRUCTURE
+  VEHICLE_BREAKDOWN
+  NEAR_MISS
+  EMERGENCY_FACILITY_UNAVAILABLE
+  ROAD_ACCIDENT
+  HARASSMENT
+  THEFT_ROBBERY
+  ROAD_OBSTRUCTION
+  MEDICAL_EMERGENCY
+  OTHER
+}
+
+enum ReportModerationStatus {
+  UNVERIFIED
+  VERIFIED
+  REJECTED
+  EXPIRED
+  DISPUTED
+}
+
+enum ReportSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IntelligenceDataState {
+  LIVE
+  AGGREGATED
+  HISTORICAL
+  REPORTED
+  ESTIMATED
+  UNAVAILABLE
+}
+
+enum CoordinatePrecision {
+  EXACT_GPS
+  STREET_SEGMENT
+  APPROXIMATE_JUNCTION
+  GRID_CELL_500M
+  WARD_AGGREGATE
+}
+
+enum VerificationStatus {
+  VERIFIED
+  UNVERIFIED
+  PARTIAL
+  DISPUTED
+}
+
+enum FacilityCategory {
+  HOSPITAL
+  CLINIC
+  POLICE_STATION
+  PHARMACY
+  PETROL_PUMP
+  BUSINESS_24_7
+  BUS_STOP
+  RAILWAY_STATION
+  PUBLIC_TOILET
+  STREETLIGHT
+  ROAD_HAZARD
+  ASSISTANCE_PARTNER
+}
+
+model CommunityReport {
+  id                  String                 @id @default(uuid())
+  userId              String
+  user                User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category            ReportCategory
+  severity            ReportSeverity         @default(MEDIUM)
+  description         String
+  lat                 Float
+  lon                 Float
+  gridCellId          String
+  coordinatePrecision CoordinatePrecision    @default(EXACT_GPS)
+  imageUrl            String?
+  consentGranted      Boolean
+  consentVersion      String                 @default("1.0")
+  moderationStatus    ReportModerationStatus @default(UNVERIFIED)
+  moderatedById       String?
+  moderatedAt         DateTime?
+  moderationNotes     String?
+  duplicateOfId       String?
+  confirmationCount   Int                    @default(1)
+  flagCount           Int                    @default(0)
+  source              String                 @default("COMMUNITY_USER_REPORT")
+  dataState           IntelligenceDataState  @default(REPORTED)
+  occurredAt          DateTime               @default(now())
+  expiresAt           DateTime
+  deletedAt           DateTime?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+  flags               ReportAbuseFlag[]
+
+  @@index([category, moderationStatus, occurredAt])
+  @@index([lat, lon])
+  @@index([gridCellId])
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}
+
+model ReportAbuseFlag {
+  id             String          @id @default(uuid())
+  reportId       String
+  report         CommunityReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  reporterUserId String
+  reporter       User            @relation(fields: [reporterUserId], references: [id], onDelete: Cascade)
+  reason         String
+  createdAt      DateTime        @default(now())
+
+  @@unique([reportId, reporterUserId])
+}
+
+model CachedMapFeature {
+  id                  String                @id @default(uuid())
+  externalId          String                @unique
+  category            FacilityCategory
+  name                String
+  lat                 Float
+  lon                 Float
+  coordinatePrecision CoordinatePrecision   @default(EXACT_GPS)
+  source              String
+  license             String
+  verificationStatus  VerificationStatus    @default(VERIFIED)
+  dataState           IntelligenceDataState @default(HISTORICAL)
+  openingHours        String?
+  isOpen24x7          Boolean?
+  isAssistancePartner Boolean               @default(false)
+  partnerAgreementRef String?
+  confidence          Float                 @default(0.75)
+  limitations         String?
+  rawTags             Json?
+  collectedAt         DateTime              @default(now())
+  expiresAt           DateTime
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  @@index([category, lat, lon])
+  @@index([isAssistancePartner])
+  @@index([expiresAt])
+}
+
+model OverpassBboxCache {
+  id           String   @id @default(uuid())
+  bboxKey      String   @unique
+  layerKey     String
+  featureCount Int      @default(0)
+  status       String
+  errorMessage String?
+  fetchedAt    DateTime @default(now())
+  expiresAt    DateTime
+}
+
+model DataProvenanceRecord {
+  id                  String                @id @default(uuid())
+  code                String                @unique
+  name                String
+  source              String
+  license             String
+  usageRestrictions   String
+  verificationStatus  VerificationStatus
+  dataState           IntelligenceDataState
+  coordinatePrecision CoordinatePrecision
+  confidence          Float
+  limitations         String
+  refreshPolicy       String
+  lastUpdatedAt       DateTime?
+  expiresAt           DateTime?
+  active              Boolean               @default(true)
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
 }

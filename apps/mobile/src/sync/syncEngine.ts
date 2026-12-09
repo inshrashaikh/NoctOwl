@@ -48,7 +48,9 @@ export function isTerminalSyncError(reason: string): boolean {
     normalized.includes('not found') ||
     normalized.includes('forbidden') ||
     normalized.includes('invalid payload') ||
-    normalized.includes('validation')
+    normalized.includes('validation') ||
+    normalized.includes('already submitted a similar report') ||
+    normalized.includes('consent is required')
   );
 }
 

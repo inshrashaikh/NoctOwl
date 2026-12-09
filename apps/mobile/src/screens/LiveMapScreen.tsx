@@ -518,6 +518,20 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
       </View>
 
       <Pressable
+        style={styles.nightMapFab}
+        onPress={() =>
+          navigation.navigate('NightIntelligenceMap', {
+            initialLat: centerCoords[1],
+            initialLon: centerCoords[0],
+          })
+        }
+        accessibilityRole="button"
+        accessibilityLabel="Open Night Intelligence Map"
+      >
+        <Text style={styles.botFabTitle}>Night Map</Text>
+      </Pressable>
+
+      <Pressable
         style={styles.botFab}
         onPress={() => navigation.navigate('SafetyBot', { tripId })}
         accessibilityRole="button"
@@ -602,6 +616,17 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
   },
   endBtnText: { color: '#F8FAFC', fontWeight: '700', fontSize: 12 },
+  nightMapFab: {
+    position: 'absolute',
+    left: 16,
+    bottom: 78,
+    backgroundColor: '#0C1732',
+    borderColor: '#22D3EE',
+    borderWidth: 1,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
   botFab: {
     position: 'absolute',
     right: 16,

@@ -18,6 +18,8 @@ import {
   validate,
 } from 'class-validator';
 import { GeofencingService } from '../geofencing/geofencing.service';
+import { CommunityReportsService } from '../maps/community-reports.service';
+import { CreateCommunityReportDto } from '../maps/dto/night-intelligence.dto';
 import { NotificationService } from '../notifications/notification.service';
 import { RedisService } from '../redis/redis.service';
 import { TrackingService } from '../tracking/tracking.service';
@@ -97,6 +99,8 @@ export class SyncService {
     private readonly tripsService: TripsService,
     private readonly geofencingService: GeofencingService,
     @Optional() private readonly notificationService?: NotificationService,
+    @Optional()
+    private readonly communityReportsService?: CommunityReportsService,
   ) {}
 
   async processBatch(
@@ -212,6 +216,20 @@ export class SyncService {
           lon: payload.lon,
           timestamp: action.occurredAt,
         });
+        return;
+      }
+
+      case SyncActionType.COMMUNITY_REPORT: {
+        if (this.communityReportsService) {
+          const payload = await this.validatePayload(
+            CreateCommunityReportDto,
+            action.payload,
+          );
+          await this.communityReportsService.createReport(userId, {
+            ...payload,
+            occurredAt: payload.occurredAt ?? action.occurredAt,
+          });
+        }
         return;
       }
     }

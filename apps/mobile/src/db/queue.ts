@@ -6,7 +6,8 @@ export type OfflineActionType =
   | 'TRIP_STATUS'
   | 'GEOFENCE_CHECK'
   | 'EMERGENCY'
-  | 'HARSH_EVENT';
+  | 'HARSH_EVENT'
+  | 'COMMUNITY_REPORT';
 
 export interface OfflineQueueItem {
   id: string;
@@ -391,4 +392,50 @@ export async function clearBotMessagesLocally(
   await db.runAsync(`DELETE FROM bot_messages WHERE session_id = ?`, [
     sessionId,
   ]);
+}
+
+export async function cacheNightIntelligenceLocally(
+  cacheKey: string,
+  payload: unknown,
+  dbOverride?: SQLiteDatabase,
+): Promise<void> {
+  const db = dbOverride ?? (await getDatabase());
+  await db.runAsync(
+    `INSERT INTO cached_night_intelligence (cache_key, payload_json, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(cache_key) DO UPDATE SET
+       payload_json = excluded.payload_json,
+       updated_at = excluded.updated_at`,
+    [cacheKey, JSON.stringify(payload), new Date().toISOString()],
+  );
+}
+
+export const NIGHT_CACHE_STALE_MS = 24 * 60 * 60 * 1000;
+
+export async function getCachedNightIntelligenceLocally<T = unknown>(
+  cacheKey: string,
+  dbOverride?: SQLiteDatabase,
+): Promise<{ data: T; updatedAt: string; isStale: boolean } | null> {
+  const db = dbOverride ?? (await getDatabase());
+  const row = await db.getFirstAsync<{
+    payload_json: string;
+    updated_at: string;
+  }>(
+    `SELECT payload_json, updated_at FROM cached_night_intelligence WHERE cache_key = ?`,
+    [cacheKey],
+  );
+  if (!row) return null;
+  try {
+    const parsedTime = Date.parse(row.updated_at);
+    const isStale =
+      !Number.isFinite(parsedTime) ||
+      Date.now() - parsedTime > NIGHT_CACHE_STALE_MS;
+    return {
+      data: JSON.parse(row.payload_json) as T,
+      updatedAt: row.updated_at,
+      isStale,
+    };
+  } catch {
+    return null;
+  }
 }
