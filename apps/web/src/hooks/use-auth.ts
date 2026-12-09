@@ -2,22 +2,14 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import {
-  apiClient,
-  clearStoredTokens,
-  getStoredToken,
-  setStoredTokens,
-} from "@/lib/api";
+import { apiClient } from "@/lib/api";
 import { adminKeys } from "@/lib/query-keys";
 import type { CurrentUser } from "@/types/admin";
 
 export function useCurrentUser() {
-  const hasToken = typeof window !== "undefined" && Boolean(getStoredToken());
-
   return useQuery<CurrentUser>({
     queryKey: adminKeys.authUser(),
     queryFn: () => apiClient.getMe(),
-    enabled: hasToken,
     staleTime: 60_000,
     retry: false,
   });
@@ -29,7 +21,7 @@ export function useRequestOtp() {
   });
 }
 
-export function useVerifyAdminOtp() {
+export function useVerifyOtp() {
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -42,31 +34,22 @@ export function useVerifyAdminOtp() {
       otp: string;
       requestId: string;
     }) => {
-      const tokens = await apiClient.verifyOtp(phone, otp, requestId);
-      setStoredTokens(tokens.accessToken, tokens.refreshToken);
-
-      try {
-        const user = await apiClient.getMe();
-        if (user.role !== "ADMIN") {
-          clearStoredTokens();
-          throw new Error("Admin access required. This account is not an ADMIN.");
-        }
-        queryClient.setQueryData(adminKeys.authUser(), user);
-        return user;
-      } catch (err) {
-        clearStoredTokens();
-        throw err;
-      }
+      const auth = await apiClient.verifyOtp(phone, otp, requestId);
+      const user = await apiClient.getMe();
+      queryClient.setQueryData(adminKeys.authUser(), user);
+      return { auth, user };
     },
   });
 }
+
+export const useVerifyAdminOtp = useVerifyOtp;
 
 export function useLogout() {
   const queryClient = useQueryClient();
   const router = useRouter();
 
-  return () => {
-    clearStoredTokens();
+  return async () => {
+    await apiClient.logout().catch(() => undefined);
     queryClient.clear();
     router.replace("/login");
   };

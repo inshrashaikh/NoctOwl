@@ -4,6 +4,7 @@ import type {
   AdminUser,
   AdminUserDetail,
   AnalyticsOverview,
+  AppRoleCode,
   AuthRequestOtpResponse,
   AuthVerifyResponse,
   CurrentUser,
@@ -16,9 +17,6 @@ import type {
   Role,
   TripStatsResponse,
 } from "@/types/admin";
-
-const TOKEN_STORAGE_KEY = "noctowl_admin_access_token";
-const REFRESH_STORAGE_KEY = "noctowl_admin_refresh_token";
 
 export function getApiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
@@ -36,26 +34,9 @@ export class ApiError extends Error {
   }
 }
 
-export function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(TOKEN_STORAGE_KEY);
-}
-
-export function setStoredTokens(accessToken: string, refreshToken?: string): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
-  if (refreshToken) {
-    window.localStorage.setItem(REFRESH_STORAGE_KEY, refreshToken);
-  }
-}
-
-export function clearStoredTokens(): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-  window.localStorage.removeItem(REFRESH_STORAGE_KEY);
-}
-
-function buildQueryString(params: Record<string, string | number | undefined>): string {
+function buildQueryString(
+  params: Record<string, string | number | undefined>,
+): string {
   const searchParams = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== "") {
@@ -66,28 +47,24 @@ function buildQueryString(params: Record<string, string | number | undefined>): 
   return query ? `?${query}` : "";
 }
 
-async function requestJson<T>(
-  path: string,
+async function requestUrl<T>(
+  url: string,
   options: RequestInit & { skipAuthRedirect?: boolean } = {},
 ): Promise<T> {
   const { skipAuthRedirect, headers, ...rest } = options;
-  const token = getStoredToken();
 
   const mergedHeaders = new Headers(headers);
   if (!mergedHeaders.has("Content-Type") && rest.body) {
     mergedHeaders.set("Content-Type", "application/json");
   }
-  if (token && !mergedHeaders.has("Authorization")) {
-    mergedHeaders.set("Authorization", `Bearer ${token}`);
-  }
 
-  const response = await fetch(`${getApiBaseUrl()}${path}`, {
+  const response = await fetch(url, {
     ...rest,
+    credentials: "include",
     headers: mergedHeaders,
   });
 
   if (response.status === 401 && !skipAuthRedirect) {
-    clearStoredTokens();
     if (
       typeof window !== "undefined" &&
       !window.location.pathname.startsWith("/login")
@@ -122,9 +99,68 @@ async function requestJson<T>(
   return (await response.json()) as T;
 }
 
+function requestProxy<T>(
+  path: string,
+  options: RequestInit & { skipAuthRedirect?: boolean } = {},
+): Promise<T> {
+  return requestUrl<T>(`/api/proxy${path}`, options);
+}
+
+export interface SafeRouteManeuver {
+  instruction: string;
+  lengthKm: number;
+  timeSeconds: number;
+  type: number;
+  streetNames?: string[];
+}
+
+export interface SafeRouteAlternative {
+  tripId: string;
+  kind?: "safety_prioritized" | "balanced" | "shortest";
+  label?: string;
+  distanceKm: number;
+  etaMinutes: number;
+  recommended?: boolean;
+  riskScore?: number | null;
+  dataConfidence?: number;
+  scoringVersion?: string;
+  riskFactors?: string[];
+  blackSpotsOnRoute?: number;
+  publicPresence?: {
+    method: string;
+    visibilityScore: number;
+    lightingSummary: string;
+    safeZonesNearby: number;
+    limitation: string;
+  };
+  legs: Array<{
+    summary: { length: number; time: number };
+    shape: string;
+    maneuvers?: SafeRouteManeuver[];
+  }>;
+}
+
+export interface SafeRouteResponse {
+  tripId: string;
+  recommended: SafeRouteAlternative;
+  shortest: SafeRouteAlternative;
+  balanced?: SafeRouteAlternative;
+  alternatives: SafeRouteAlternative[];
+  coverage: {
+    supported: boolean;
+    city: string;
+    limitationNotice?: string;
+  };
+  riskScore: number;
+  dataConfidence: number;
+  scoringVersion: string;
+  riskFactors: string[];
+  blackSpotsOnRoute?: number;
+}
+
 export const apiClient = {
   requestOtp(phone: string): Promise<AuthRequestOtpResponse> {
-    return requestJson<AuthRequestOtpResponse>("/auth/otp/request", {
+    return requestUrl<AuthRequestOtpResponse>("/api/auth/otp/request", {
       method: "POST",
       body: JSON.stringify({ phone }),
       skipAuthRedirect: true,
@@ -136,18 +172,113 @@ export const apiClient = {
     otp: string,
     requestId: string,
   ): Promise<AuthVerifyResponse> {
-    return requestJson<AuthVerifyResponse>("/auth/otp/verify", {
+    return requestUrl<AuthVerifyResponse>("/api/auth/otp/verify", {
       method: "POST",
       body: JSON.stringify({ phone, otp, requestId }),
       skipAuthRedirect: true,
     });
   },
 
-  getMe(): Promise<CurrentUser> {
-    return requestJson<CurrentUser>("/users/me");
+  refreshSession(): Promise<{ refreshed: boolean }> {
+    return requestUrl<{ refreshed: boolean }>("/api/auth/refresh", {
+      method: "POST",
+      skipAuthRedirect: true,
+    });
   },
 
-  listUsers(filters: ListUsersFilters = {}): Promise<PaginatedResponse<AdminUser>> {
+  logout(): Promise<{ success: boolean }> {
+    return requestUrl<{ success: boolean }>("/api/auth/logout", {
+      method: "POST",
+      skipAuthRedirect: true,
+    });
+  },
+
+  getMe(): Promise<CurrentUser> {
+    return requestProxy<CurrentUser>("/users/me");
+  },
+
+  updateOnboarding(payload: Record<string, unknown>): Promise<CurrentUser> {
+    return requestProxy<CurrentUser>("/users/me/onboarding", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  switchActiveRole(roleCode: AppRoleCode): Promise<CurrentUser> {
+    return requestProxy<CurrentUser>("/users/me/active-role", {
+      method: "PATCH",
+      body: JSON.stringify({ roleCode }),
+    });
+  },
+
+  getJourneyPatterns(): Promise<{
+    consentRequired: boolean;
+    message?: string;
+    disclaimer?: string;
+    patterns: {
+      totalTripsAnalyzed: number;
+      commonDepartureHours: Array<{ window: string; tripCount: number }>;
+      frequentDestinations: Array<{
+        lat: number;
+        lon: number;
+        count: number;
+        sampleTitle?: string | null;
+      }>;
+      totalHarshEvents: number;
+      harshBreakdown: Record<string, number>;
+    } | null;
+  }> {
+    return requestProxy("/users/me/patterns");
+  },
+
+  listUserTrips(): Promise<
+    Array<{
+      id: string;
+      title: string | null;
+      status: string;
+      startLat: number | null;
+      startLon: number | null;
+      endLat: number | null;
+      endLon: number | null;
+      createdAt: string;
+    }>
+  > {
+    return requestProxy("/trips");
+  },
+
+  createTrip(payload: {
+    title?: string;
+    startLat?: number;
+    startLon?: number;
+    endLat?: number;
+    endLon?: number;
+  }): Promise<{ id: string }> {
+    return requestProxy("/trips", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  calculateSafeRoute(
+    tripId: string,
+    destination?: { endLat: number; endLon: number },
+  ): Promise<SafeRouteResponse> {
+    return requestProxy<SafeRouteResponse>(`/trips/${encodeURIComponent(tripId)}/safe-route`, {
+      method: "POST",
+      body: destination ? JSON.stringify(destination) : undefined,
+    });
+  },
+
+  triggerEmergency(tripId?: string): Promise<{ notificationId: string; status: string }> {
+    return requestProxy("/emergency/trigger", {
+      method: "POST",
+      body: JSON.stringify({ tripId }),
+    });
+  },
+
+  listUsers(
+    filters: ListUsersFilters = {},
+  ): Promise<PaginatedResponse<AdminUser>> {
     const query = buildQueryString({
       page: filters.page,
       limit: filters.limit,
@@ -155,28 +286,35 @@ export const apiClient = {
       role: filters.role || undefined,
       sortOrder: filters.sortOrder,
     });
-    return requestJson<PaginatedResponse<AdminUser>>(`/admin/users${query}`);
+    return requestProxy<PaginatedResponse<AdminUser>>(`/admin/users${query}`);
   },
 
   getUserDetail(id: string): Promise<AdminUserDetail> {
-    return requestJson<AdminUserDetail>(`/admin/users/${encodeURIComponent(id)}`);
+    return requestProxy<AdminUserDetail>(
+      `/admin/users/${encodeURIComponent(id)}`,
+    );
   },
 
   updateUserRole(id: string, role: Role): Promise<AdminUser> {
-    return requestJson<AdminUser>(`/admin/users/${encodeURIComponent(id)}/role`, {
-      method: "PATCH",
-      body: JSON.stringify({ role }),
-    });
+    return requestProxy<AdminUser>(
+      `/admin/users/${encodeURIComponent(id)}/role`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ role }),
+      },
+    );
   },
 
   deactivateUser(id: string): Promise<AdminUser> {
-    return requestJson<AdminUser>(
+    return requestProxy<AdminUser>(
       `/admin/users/${encodeURIComponent(id)}/deactivate`,
       { method: "PATCH" },
     );
   },
 
-  listTrips(filters: ListTripsFilters = {}): Promise<PaginatedResponse<AdminTrip>> {
+  listTrips(
+    filters: ListTripsFilters = {},
+  ): Promise<PaginatedResponse<AdminTrip>> {
     const query = buildQueryString({
       page: filters.page,
       limit: filters.limit,
@@ -185,15 +323,17 @@ export const apiClient = {
       from: filters.from,
       to: filters.to,
     });
-    return requestJson<PaginatedResponse<AdminTrip>>(`/admin/trips${query}`);
+    return requestProxy<PaginatedResponse<AdminTrip>>(`/admin/trips${query}`);
   },
 
   getTripDetail(id: string): Promise<AdminTripDetail> {
-    return requestJson<AdminTripDetail>(`/admin/trips/${encodeURIComponent(id)}`);
+    return requestProxy<AdminTripDetail>(
+      `/admin/trips/${encodeURIComponent(id)}`,
+    );
   },
 
   forceEndTrip(id: string): Promise<AdminTrip> {
-    return requestJson<AdminTrip>(
+    return requestProxy<AdminTrip>(
       `/admin/trips/${encodeURIComponent(id)}/force-end`,
       { method: "PATCH" },
     );
@@ -201,37 +341,37 @@ export const apiClient = {
 
   getAnalyticsOverview(range: DateRangeFilters = {}): Promise<AnalyticsOverview> {
     const query = buildQueryString({ from: range.from, to: range.to });
-    return requestJson<AnalyticsOverview>(`/admin/analytics/overview${query}`);
+    return requestProxy<AnalyticsOverview>(`/admin/analytics/overview${query}`);
   },
 
   getTripStats(range: DateRangeFilters = {}): Promise<TripStatsResponse> {
     const query = buildQueryString({ from: range.from, to: range.to });
-    return requestJson<TripStatsResponse>(`/admin/analytics/trips${query}`);
+    return requestProxy<TripStatsResponse>(`/admin/analytics/trips${query}`);
   },
 
   getRiskDistribution(range: DateRangeFilters = {}): Promise<RiskBucketItem[]> {
     const query = buildQueryString({ from: range.from, to: range.to });
-    return requestJson<RiskBucketItem[]>(`/admin/analytics/risk${query}`);
+    return requestProxy<RiskBucketItem[]>(`/admin/analytics/risk${query}`);
   },
 
   getNotificationStats(
     range: DateRangeFilters = {},
   ): Promise<NotificationDeliveryStatsResponse> {
     const query = buildQueryString({ from: range.from, to: range.to });
-    return requestJson<NotificationDeliveryStatsResponse>(
+    return requestProxy<NotificationDeliveryStatsResponse>(
       `/admin/analytics/notifications${query}`,
     );
   },
 
   async exportTripsCsv(range: DateRangeFilters = {}): Promise<Blob> {
     const query = buildQueryString({ from: range.from, to: range.to });
-    const token = getStoredToken();
     const response = await fetch(
-      `${getApiBaseUrl()}/admin/analytics/export/trips${query}`,
-      {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      },
+      `/api/proxy/admin/analytics/export/trips${query}`,
+      { credentials: "include" },
     );
+    if (response.status === 401 && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("noctowl:unauthorized"));
+    }
     if (!response.ok) {
       throw new ApiError(
         `Failed to export CSV (${response.status})`,

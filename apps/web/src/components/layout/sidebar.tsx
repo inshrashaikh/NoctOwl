@@ -4,18 +4,26 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
+  Compass,
   LayoutDashboard,
   MapPin,
   PanelLeftClose,
   PanelLeftOpen,
   ShieldCheck,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import type { Role } from "@/types/admin";
 
-const NAV_ITEMS = [
+const COMMON_NAV_ITEMS = [
+  { href: "/navigate", label: "Night Navigation", icon: Compass },
+  { href: "/onboarding", label: "Roles & Profile", icon: UserCheck },
+] as const;
+
+const ADMIN_NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/users", label: "Users", icon: Users },
   { href: "/trips", label: "Trips", icon: MapPin },
@@ -23,6 +31,7 @@ const NAV_ITEMS = [
 ] as const;
 
 interface SidebarProps {
+  role?: Role;
   collapsed: boolean;
   onToggleCollapse: () => void;
   mobileOpen: boolean;
@@ -30,12 +39,17 @@ interface SidebarProps {
 }
 
 export function Sidebar({
+  role,
   collapsed,
   onToggleCollapse,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
   const pathname = usePathname();
+  const navItems =
+    role === "ADMIN"
+      ? [...COMMON_NAV_ITEMS, ...ADMIN_NAV_ITEMS]
+      : [...COMMON_NAV_ITEMS];
 
   const navContent = (
     <div className="flex h-full flex-col bg-slate-950 text-slate-100">
@@ -78,8 +92,8 @@ export function Sidebar({
         </Button>
       </div>
 
-      <nav className="flex-1 space-y-1 p-3" aria-label="Admin navigation">
-        {NAV_ITEMS.map((item) => {
+      <nav className="flex-1 space-y-1 p-3" aria-label="Primary navigation">
+        {navItems.map((item) => {
           const isActive =
             pathname === item.href || pathname.startsWith(`${item.href}/`);
           const Icon = item.icon;

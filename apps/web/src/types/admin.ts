@@ -1,4 +1,19 @@
 export type Role = "USER" | "ADMIN";
+export type AppRoleCode =
+  | "DRIVER"
+  | "DELIVERY_PARTNER"
+  | "NURSE"
+  | "DOCTOR"
+  | "HOSPITAL_STAFF"
+  | "SECURITY_GUARD"
+  | "NIGHT_SHIFT_WORKER"
+  | "STUDENT"
+  | "GENERAL_COMMUTER"
+  | "PASSENGER"
+  | "GUARDIAN"
+  | "ADMIN";
+export type OnboardingStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED";
+export type ShiftType = "DAY" | "EVENING" | "NIGHT" | "ROTATIONAL";
 export type TripStatus = "PLANNED" | "ACTIVE" | "COMPLETED" | "CANCELLED";
 export type DeliveryStatus =
   | "PENDING"
@@ -8,9 +23,12 @@ export type DeliveryStatus =
   | "ACKNOWLEDGED";
 
 export interface AuthVerifyResponse {
-  accessToken: string;
-  refreshToken: string;
   userId: string;
+  isNewUser: boolean;
+  onboardingStatus: OnboardingStatus;
+  onboardingStep: string | null;
+  roles: AppRoleCode[];
+  permissions: string[];
 }
 
 export interface AuthRequestOtpResponse {
@@ -25,6 +43,35 @@ export interface CurrentUser {
   email: string | null;
   role: Role;
   active?: boolean;
+  onboardingStatus?: OnboardingStatus;
+  onboardingStep?: string | null;
+  activeRoleCode?: AppRoleCode | null;
+  roles?: AppRoleCode[];
+  permissions?: string[];
+  routePreferences?: {
+    preferWellLit?: boolean;
+    preferPublicRoads?: boolean;
+    avoidIsolated?: boolean;
+    womenFocusedSafety?: boolean;
+  } | null;
+  occupationProfiles?: Array<{
+    roleCode: AppRoleCode;
+    workplaceName?: string | null;
+    workplaceType?: string | null;
+    workLocation?: string | null;
+    shiftType?: ShiftType | null;
+    deliveryPlatform?: string | null;
+    workCategory?: string | null;
+    driverCategory?: string | null;
+    vehicleType?: string | null;
+    institution?: string | null;
+    travelPurpose?: string | null;
+  }>;
+  consents?: Array<{
+    consentType: string;
+    granted: boolean;
+    version: string;
+  }>;
 }
 
 export interface AdminUser {

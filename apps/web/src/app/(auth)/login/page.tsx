@@ -3,8 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ShieldAlert, ShieldCheck } from "lucide-react";
-import { useRequestOtp, useVerifyAdminOtp } from "@/hooks/use-auth";
-import { getStoredToken } from "@/lib/api";
+import { useRequestOtp, useVerifyOtp } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -24,13 +23,7 @@ export default function AdminLoginPage() {
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
   const requestOtp = useRequestOtp();
-  const verifyAdminOtp = useVerifyAdminOtp();
-
-  React.useEffect(() => {
-    if (getStoredToken()) {
-      router.replace("/dashboard");
-    }
-  }, [router]);
+  const verifyOtp = useVerifyOtp();
 
   const handleRequestOtp = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -64,12 +57,18 @@ export default function AdminLoginPage() {
     }
 
     try {
-      await verifyAdminOtp.mutateAsync({
+      const { user } = await verifyOtp.mutateAsync({
         phone: phone.trim(),
         otp: otp.trim(),
         requestId,
       });
-      router.replace("/dashboard");
+      if (user.onboardingStatus !== "COMPLETED") {
+        router.replace("/onboarding");
+      } else if (user.role === "ADMIN") {
+        router.replace("/dashboard");
+      } else {
+        router.replace("/navigate");
+      }
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "Invalid verification code.",
@@ -85,7 +84,7 @@ export default function AdminLoginPage() {
             <ShieldCheck className="h-6 w-6" />
           </div>
           <CardTitle className="text-2xl font-bold tracking-tight text-white">
-            NoctOwl Admin
+            NoctOwl Sign In
           </CardTitle>
           <CardDescription className="text-slate-400">
             Sign in with your administrator phone number and OTP.
@@ -172,9 +171,9 @@ export default function AdminLoginPage() {
                 <Button
                   type="submit"
                   className="flex-1 bg-amber-500 text-slate-950 hover:bg-amber-400"
-                  disabled={verifyAdminOtp.isPending}
+                  disabled={verifyOtp.isPending}
                 >
-                  {verifyAdminOtp.isPending ? "Verifying..." : "Sign In"}
+                  {verifyOtp.isPending ? "Verifying..." : "Sign In"}
                 </Button>
               </div>
             </form>
