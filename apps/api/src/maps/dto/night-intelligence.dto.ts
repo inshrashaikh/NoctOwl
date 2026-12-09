@@ -53,7 +53,6 @@ const WORKFORCE_VALUES: WorkforceContextFilter[] = [
   'DRIVER',
   'DELIVERY_PARTNER',
   'HEALTHCARE',
-  'SECURITY_GUARD',
   'NIGHT_SHIFT_WORKER',
 ];
 const LAYER_VALUES: IntelligenceLayerKey[] = [

@@ -8,6 +8,7 @@ import {
   IntelligenceDataState,
   ReportCategory,
   ReportModerationStatus,
+  TripStatus,
   VerificationStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -75,7 +76,6 @@ const WORKFORCE_ROLE_MAP: Record<WorkforceContextFilter, AppRoleCode[]> = {
     AppRoleCode.DOCTOR,
     AppRoleCode.HOSPITAL_STAFF,
   ],
-  SECURITY_GUARD: [AppRoleCode.SECURITY_GUARD],
   NIGHT_SHIFT_WORKER: [AppRoleCode.NIGHT_SHIFT_WORKER],
 };
 
@@ -584,7 +584,6 @@ export class NightIntelligenceService {
       'DRIVER',
       'DELIVERY_PARTNER',
       'HEALTHCARE',
-      'SECURITY_GUARD',
       'NIGHT_SHIFT_WORKER',
     ];
 
@@ -697,8 +696,16 @@ export class NightIntelligenceService {
         lat: { gte: bbox.minLat, lte: bbox.maxLat },
         lon: { gte: bbox.minLon, lte: bbox.maxLon },
         trip: {
+          status: TripStatus.COMPLETED,
           user: {
             active: true,
+            consents: {
+              some: {
+                consentType: 'PATTERN_ANALYSIS',
+                granted: true,
+                revokedAt: null,
+              },
+            },
             ...(roleFilterCodes.length > 0
               ? {
                   OR: [

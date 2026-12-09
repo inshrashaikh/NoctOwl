@@ -25,9 +25,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { RootStackParamList } from '../../App';
 import {
+  CollectiveCorridorMemoryResponse,
   countActiveFilters,
   DEFAULT_NIGHT_FILTERS,
   FacilityCategoryCode,
+  fetchCollectiveRouteMemory,
   fetchNightIntelligenceInsights,
   fetchNightIntelligenceLayers,
   fetchSafeHavens,
@@ -127,6 +129,8 @@ export function NightIntelligenceMapScreen({
   const [loadingHavens, setLoadingHavens] = useState<boolean>(false);
   const [insightsData, setInsightsData] =
     useState<NightIntelligenceInsightsDto | null>(null);
+  const [collectiveMemoryData, setCollectiveMemoryData] =
+    useState<CollectiveCorridorMemoryResponse | null>(null);
   const [loadingInsights, setLoadingInsights] = useState<boolean>(false);
   const [creatingRoute, setCreatingRoute] = useState<boolean>(false);
 
@@ -315,13 +319,22 @@ export function NightIntelligenceMapScreen({
     setShowInsights(true);
     try {
       setLoadingInsights(true);
-      const data = await fetchNightIntelligenceInsights(
-        { lat: viewportCenter.lat, lon: viewportCenter.lon, radiusMeters: 4500 },
-        nextFilters,
-      );
+      const [data, collective] = await Promise.all([
+        fetchNightIntelligenceInsights(
+          { lat: viewportCenter.lat, lon: viewportCenter.lon, radiusMeters: 4500 },
+          nextFilters,
+        ),
+        fetchCollectiveRouteMemory({
+          lat: viewportCenter.lat,
+          lon: viewportCenter.lon,
+          radiusMeters: 4500,
+        }).catch(() => null),
+      ]);
       setInsightsData(data);
+      setCollectiveMemoryData(collective);
     } catch {
       setInsightsData(null);
+      setCollectiveMemoryData(null);
     } finally {
       setLoadingInsights(false);
     }
@@ -965,6 +978,7 @@ export function NightIntelligenceMapScreen({
         visible={showInsights}
         loading={loadingInsights}
         insights={insightsData}
+        collectiveMemory={collectiveMemoryData}
         activeTimePreset={filters.timePreset}
         onChangeTimePreset={(preset) => void handleOpenInsights(preset)}
         onFocusLocation={(lat, lon) => {

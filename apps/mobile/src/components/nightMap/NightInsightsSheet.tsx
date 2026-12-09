@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import {
+  CollectiveCorridorMemoryResponse,
   NightIntelligenceInsightsDto,
   TimePresetFilter,
 } from '../../api/nightIntelligence';
@@ -18,6 +19,7 @@ interface Props {
   visible: boolean;
   loading: boolean;
   insights: NightIntelligenceInsightsDto | null;
+  collectiveMemory?: CollectiveCorridorMemoryResponse | null;
   activeTimePreset: TimePresetFilter;
   onChangeTimePreset: (preset: TimePresetFilter) => void;
   onFocusLocation: (lat: number, lon: number) => void;
@@ -34,6 +36,7 @@ export function NightInsightsSheet({
   visible,
   loading,
   insights,
+  collectiveMemory,
   activeTimePreset,
   onChangeTimePreset,
   onFocusLocation,
@@ -108,6 +111,44 @@ export function NightInsightsSheet({
             </View>
           ) : (
             <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Collective Route Intelligence */}
+              {collectiveMemory && (
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>
+                    Collective Route Intelligence ({collectiveMemory.timeWindow.replace(/_/g, ' ')})
+                  </Text>
+                  <Text style={styles.helperText}>
+                    {collectiveMemory.disclaimer}
+                  </Text>
+                  {!collectiveMemory.available ? (
+                    <Text style={[styles.bodyText, { marginTop: 6 }]}>
+                      {collectiveMemory.insufficientEvidenceMessage ??
+                        `Insufficient community route evidence (k < ${collectiveMemory.minimumThreshold} privacy threshold).`}
+                    </Text>
+                  ) : (
+                    collectiveMemory.segments.slice(0, 5).map((seg) => (
+                      <Pressable
+                        key={`${seg.segmentKey}-${seg.timeWindow}`}
+                        style={styles.locRow}
+                        onPress={() =>
+                          onFocusLocation(seg.centerLat, seg.centerLon)
+                        }
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.listTitle}>
+                            {seg.segmentName} • {seg.distinctUsersBucket} contributors
+                          </Text>
+                          <Text style={styles.helperText}>
+                            {seg.freshnessLabel} · Score {seg.weightedEvidenceScore} · Usage does not imply safety
+                          </Text>
+                        </View>
+                        <Text style={styles.focusLink}>Locate</Text>
+                      </Pressable>
+                    ))
+                  )}
+                </View>
+              )}
+
               {/* Historical Comparison */}
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Historical Comparison</Text>

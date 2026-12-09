@@ -4,9 +4,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { HarshEvent, Trip, TripStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CollectiveRouteService } from '../routing/collective-route.service';
 import { InactivityService } from '../tracking/inactivity.service';
 import { CreateTripDto } from './dto/create-trip.dto';
 import { UpdateTripDestinationDto } from './dto/update-trip-destination.dto';
@@ -26,6 +28,7 @@ export class TripsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly inactivityService: InactivityService,
+    @Optional() private readonly collectiveRouteService?: CollectiveRouteService,
   ) {}
 
   async createTrip(userId: string, dto: CreateTripDto): Promise<Trip> {
@@ -104,6 +107,9 @@ export class TripsService {
       nextStatus === TripStatus.CANCELLED
     ) {
       await this.inactivityService.cancelInactivity(tripId);
+      if (nextStatus === TripStatus.COMPLETED && this.collectiveRouteService) {
+        await this.collectiveRouteService.recordCompletedTrip(userId, tripId);
+      }
     }
 
     return updated;

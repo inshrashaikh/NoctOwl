@@ -131,6 +131,13 @@ export const useAuthStore = create<AuthState>((set) => ({
       ...(onboardingStatus
         ? [setAuthValue('onboardingStatus', onboardingStatus)]
         : []),
+      ...(activeRoleCode !== undefined && activeRoleCode !== null
+        ? [setAuthValue('activeRoleCode', activeRoleCode)]
+        : []),
+      ...(roles ? [setAuthValue('rolesJson', JSON.stringify(roles))] : []),
+      ...(permissions
+        ? [setAuthValue('permissionsJson', JSON.stringify(permissions))]
+        : []),
     ]);
 
     set((prev) => ({
@@ -148,8 +155,23 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   setProfileMeta: async (meta) => {
+    const writes: Promise<void>[] = [];
     if (meta.onboardingStatus) {
-      await setAuthValue('onboardingStatus', meta.onboardingStatus);
+      writes.push(setAuthValue('onboardingStatus', meta.onboardingStatus));
+    }
+    if (meta.activeRoleCode !== undefined && meta.activeRoleCode !== null) {
+      writes.push(setAuthValue('activeRoleCode', meta.activeRoleCode));
+    }
+    if (meta.roles) {
+      writes.push(setAuthValue('rolesJson', JSON.stringify(meta.roles)));
+    }
+    if (meta.permissions) {
+      writes.push(
+        setAuthValue('permissionsJson', JSON.stringify(meta.permissions)),
+      );
+    }
+    if (writes.length > 0) {
+      await Promise.all(writes);
     }
     set((prev) => ({
       onboardingStatus: meta.onboardingStatus ?? prev.onboardingStatus,
@@ -190,6 +212,9 @@ export const useAuthStore = create<AuthState>((set) => ({
         phone,
         onboardingStatusRaw,
         savedApiBaseUrl,
+        savedActiveRoleCode,
+        savedRolesJson,
+        savedPermissionsJson,
       ] = await Promise.all([
         getSecureToken(SECURE_ACCESS_KEY).then(
           async (v) => v ?? (await getAuthValue('accessToken')),
@@ -201,7 +226,19 @@ export const useAuthStore = create<AuthState>((set) => ({
         getAuthValue('phone'),
         getAuthValue('onboardingStatus'),
         getAuthValue('apiBaseUrl'),
+        getAuthValue('activeRoleCode'),
+        getAuthValue('rolesJson'),
+        getAuthValue('permissionsJson'),
       ]);
+      const parseStringArray = (raw: string | null): string[] => {
+        if (!raw) return [];
+        try {
+          const parsed: unknown = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed.map(String) : [];
+        } catch {
+          return [];
+        }
+      };
       const onboardingStatus: OnboardingStatus =
         onboardingStatusRaw === 'COMPLETED' ||
         onboardingStatusRaw === 'IN_PROGRESS'
@@ -214,6 +251,11 @@ export const useAuthStore = create<AuthState>((set) => ({
         phone,
         apiBaseUrl: savedApiBaseUrl || prev.apiBaseUrl,
         onboardingStatus,
+        activeRoleCode: savedActiveRoleCode ?? prev.activeRoleCode,
+        roles: savedRolesJson ? parseStringArray(savedRolesJson) : prev.roles,
+        permissions: savedPermissionsJson
+          ? parseStringArray(savedPermissionsJson)
+          : prev.permissions,
         hydrated: true,
       }));
     } catch (error: unknown) {

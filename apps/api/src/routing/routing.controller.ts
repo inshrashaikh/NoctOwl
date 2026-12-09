@@ -15,7 +15,16 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { IsNumber, IsOptional, Max, Min } from 'class-validator';
+import {
+  IsArray,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import {
   AuthenticatedUser,
@@ -26,9 +35,22 @@ import {
   RouteCalculationResult,
   RoutingService,
   SafeRouteResult,
+  TrimmedRouteLeg,
 } from './routing.service';
 
 export class SafeRouteDto {
+  @IsOptional()
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  startLat?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  startLon?: number;
+
   @IsOptional()
   @IsNumber()
   @Min(-90)
@@ -40,6 +62,40 @@ export class SafeRouteDto {
   @Min(-180)
   @Max(180)
   endLon?: number;
+}
+
+class SelectRouteSummaryDto {
+  @IsNumber()
+  @Min(0)
+  length!: number;
+
+  @IsNumber()
+  @Min(0)
+  time!: number;
+}
+
+class SelectRouteLegDto {
+  @ValidateNested()
+  @Type(() => SelectRouteSummaryDto)
+  summary!: SelectRouteSummaryDto;
+
+  @IsString()
+  shape!: string;
+
+  @IsOptional()
+  @IsArray()
+  maneuvers?: TrimmedRouteLeg['maneuvers'];
+}
+
+export class SelectRouteDto {
+  @ValidateNested()
+  @Type(() => SelectRouteSummaryDto)
+  routeSummary!: SelectRouteSummaryDto;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SelectRouteLegDto)
+  legs!: SelectRouteLegDto[];
 }
 
 @ApiTags('Routing')
@@ -75,6 +131,23 @@ export class RoutingController {
     @Body() dto?: SafeRouteDto,
   ): Promise<SafeRouteResult> {
     return this.routingService.calculateSafeRoute(tripId, user.userId, dto);
+  }
+
+  @Post('select-route')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Persist user-selected route alternative for live navigation and deviation monitoring' })
+  @ApiResponse({ status: 200, description: 'Selected route cached' })
+  selectRoute(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', new ParseUUIDPipe()) tripId: string,
+    @Body() dto: SelectRouteDto,
+  ): Promise<{ cached: true; tripId: string }> {
+    return this.routingService.selectRouteAlternative(
+      tripId,
+      user.userId,
+      dto.legs,
+      dto.routeSummary,
+    );
   }
 
   @Get('eta')

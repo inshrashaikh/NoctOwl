@@ -11,7 +11,9 @@ import { LiveMapScreen } from './src/screens/LiveMapScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { NightIntelligenceMapScreen } from './src/screens/NightIntelligenceMapScreen';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
+import { RoleDashboardScreen } from './src/screens/RoleDashboardScreen';
 import { SafetyBotScreen } from './src/screens/SafetyBotScreen';
+import type { RoleModuleKey } from './src/theme/noctowlTheme';
 import { TripDetailScreen } from './src/screens/TripDetailScreen';
 import { TripListScreen } from './src/screens/TripListScreen';
 import { useAuthStore } from './src/store/authStore';
@@ -29,6 +31,7 @@ export type RootStackParamList = {
   NightIntelligenceMap:
     | { initialLat?: number; initialLon?: number; focusLayer?: string }
     | undefined;
+  RoleDashboard: { moduleKey?: RoleModuleKey } | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -144,6 +147,11 @@ export default function App(): React.JSX.Element {
                 name="NightIntelligenceMap"
                 component={NightIntelligenceMapScreen}
                 options={{ title: 'Night Intelligence Map', headerShown: false }}
+              />
+              <Stack.Screen
+                name="RoleDashboard"
+                component={RoleDashboardScreen}
+                options={{ title: 'Role Safety Workspace' }}
               />
             </>
           )

@@ -7,42 +7,53 @@ datasource db {
 }
 
 model User {
-  id                    String              @id @default(uuid())
-  phone                 String              @unique
-  name                  String?
-  email                 String?             @unique
-  passwordHash          String?
-  role                  Role                @default(USER)
-  active                Boolean             @default(true)
-  tokenVersion          Int                 @default(0)
-  createdAt             DateTime            @default(now())
-  updatedAt             DateTime            @updatedAt
-  profile               Profile?
-  contacts              EmergencyContact[]
-  trips                 Trip[]
-  notifications         Notification[]
-  safeZones             SafeZone[]
-  profession            Profession?
-  gender                Gender?
-  homeLat               Float?
-  homeLon               Float?
-  escalationConfig      Json?
-  onboardingStatus      OnboardingStatus    @default(NOT_STARTED)
-  onboardingStep        String?
-  onboardingCompletedAt DateTime?
-  activeRoleCode        AppRoleCode?
-  routePreferences      Json?
-  guardians             GuardianContact[]
-  guardianLinks         GuardianContact[]   @relation("GuardianAccount")
-  escalationEvents      EscalationEvent[]
-  userRoles             UserRole[]
-  occupationProfiles    OccupationProfile[]
-  consents              UserConsent[]
-  devices               UserDevice[]
-  ownedTripShares       TripShare[]         @relation("TripShareOwner")
-  guardianTripShares    TripShare[]         @relation("TripShareGuardian")
-  communityReports      CommunityReport[]
-  reportFlags           ReportAbuseFlag[]
+  id                        String                       @id @default(uuid())
+  phone                     String                       @unique
+  name                      String?
+  email                     String?                      @unique
+  passwordHash              String?
+  role                      Role                         @default(USER)
+  active                    Boolean                      @default(true)
+  tokenVersion              Int                          @default(0)
+  createdAt                 DateTime                     @default(now())
+  updatedAt                 DateTime                     @updatedAt
+  profile                   Profile?
+  contacts                  EmergencyContact[]
+  trips                     Trip[]
+  notifications             Notification[]
+  safeZones                 SafeZone[]
+  profession                Profession?
+  gender                    Gender?
+  homeLat                   Float?
+  homeLon                   Float?
+  escalationConfig          Json?
+  onboardingStatus          OnboardingStatus             @default(NOT_STARTED)
+  onboardingStep            String?
+  onboardingCompletedAt     DateTime?
+  activeRoleCode            AppRoleCode?
+  routePreferences          Json?
+  guardians                 GuardianContact[]
+  guardianLinks             GuardianContact[]            @relation("GuardianAccount")
+  escalationEvents          EscalationEvent[]
+  userRoles                 UserRole[]
+  occupationProfiles        OccupationProfile[]
+  consents                  UserConsent[]
+  devices                   UserDevice[]
+  ownedTripShares           TripShare[]                  @relation("TripShareOwner")
+  guardianTripShares        TripShare[]                  @relation("TripShareGuardian")
+  communityReports          CommunityReport[]
+  reportFlags               ReportAbuseFlag[]
+  driverShiftSessions       DriverShiftSession[]
+  driverFatigueChecks       DriverFatigueCheckIn[]
+  buddyRequestsSent         StaffBuddyRequest[]          @relation("BuddyRequester")
+  buddyRequestsAccepted     StaffBuddyRequest[]          @relation("BuddyAccepter")
+  duressAlertsRaised        WorkplaceDuressAlert[]       @relation("DuressUser")
+  duressAlertsResponded     WorkplaceDuressAlert[]       @relation("DuressResponder")
+  healthcareBuddySess       HealthcareBuddySession[]
+  confidentialReports       ConfidentialIncidentReport[] @relation("ConfidentialReporter")
+  commuterJourneys          CommuterJourney[]
+  savedPlaces               SavedPlace[]
+  collectiveContributions   CollectiveSegmentContributor[]
 }
 
 model Profile {
@@ -71,26 +82,27 @@ model EmergencyContact {
 }
 
 model Trip {
-  id              String           @id @default(uuid())
-  userId          String
-  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title           String?
-  status          TripStatus       @default(PLANNED)
-  startTime       DateTime?
-  endTime         DateTime?
-  startLat        Float?
-  startLon        Float?
-  endLat          Float?
-  endLon          Float?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-  locations       TripLocation[]
-  routeCache      RouteCache?
-  notifications   Notification[]
-  riskAssessments RiskAssessment[]
-  geofenceEvents  GeofenceEvent[]
-  harshEvents     HarshEvent[]
-  shares          TripShare[]
+  id               String            @id @default(uuid())
+  userId           String
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title            String?
+  status           TripStatus        @default(PLANNED)
+  startTime        DateTime?
+  endTime          DateTime?
+  startLat         Float?
+  startLon         Float?
+  endLat           Float?
+  endLon           Float?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  locations        TripLocation[]
+  routeCache       RouteCache?
+  notifications    Notification[]
+  riskAssessments  RiskAssessment[]
+  geofenceEvents   GeofenceEvent[]
+  harshEvents      HarshEvent[]
+  shares           TripShare[]
+  commuterJourneys CommuterJourney[]
 }
 
 model TripLocation {
@@ -377,6 +389,9 @@ enum EscalationTrigger {
   ROUTE_DEVIATION
   INACTIVITY
   GEOFENCE_EXIT
+  WORKPLACE_DURESS
+  HEALTHCARE_BUDDY_MISSED_CHECKIN
+  COMMUTER_MISSED_ARRIVAL
 }
 
 enum EscalationTarget {
@@ -455,7 +470,6 @@ enum AppRoleCode {
   NURSE
   DOCTOR
   HOSPITAL_STAFF
-  SECURITY_GUARD
   NIGHT_SHIFT_WORKER
   STUDENT
   GENERAL_COMMUTER
@@ -781,4 +795,374 @@ model DataProvenanceRecord {
   active              Boolean               @default(true)
   createdAt           DateTime              @default(now())
   updatedAt           DateTime              @updatedAt
+}
+
+enum DriverShiftStatus {
+  ACTIVE
+  ON_BREAK
+  ENDED
+}
+
+enum DriverFatigueAction {
+  CHECK_IN
+  BREAK_START
+  BREAK_END
+  SHIFT_END
+}
+
+enum EscortRequestType {
+  STAFF_ESCORT
+  BUDDY_WALK
+}
+
+enum BuddyRequestStatus {
+  OPEN
+  ASSIGNED
+  ACKNOWLEDGED
+  ACCEPTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum DuressAlertStatus {
+  ACTIVE
+  ACKNOWLEDGED
+  ESCALATED
+  RESOLVED
+  FALSE_ALARM
+}
+
+enum HealthcareBuddySessionStatus {
+  ACTIVE
+  OVERDUE
+  ESCALATED
+  ENDED
+}
+
+enum ConfidentialIncidentCategory {
+  HARASSMENT
+  THREATS
+  ASSAULT
+  UNSAFE_SITUATION
+  STALKING_INTRUSION
+  WORKPLACE_RETALIATION
+  OTHER
+}
+
+enum ConfidentialIncidentStatus {
+  SUBMITTED
+  ACKNOWLEDGED
+  UNDER_REVIEW
+  ESCALATED
+  RESOLVED
+}
+
+enum EvidenceAttachmentType {
+  PHOTO_REF
+  AUDIO_REF
+  DOCUMENT_REF
+  WITNESS_REF
+}
+
+enum SavedPlaceCategory {
+  HOME
+  WORK
+  CAMPUS
+  HOSPITAL
+  FAVORITE
+}
+
+enum CollectiveTimeWindow {
+  EVENING
+  LATE_NIGHT
+  EARLY_MORNING
+  DAYTIME
+}
+
+enum TransitLegMode {
+  WALK
+  BUS
+  TRAIN_METRO
+  AUTO_CAB
+  ESCORT_LAST_MILE
+}
+
+enum TransitLegStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  DELAYED
+}
+
+enum CommuterJourneyStatus {
+  PLANNED
+  ACTIVE
+  ARRIVED
+  OVERDUE
+  ASSISTANCE_REQUESTED
+  CANCELLED
+}
+
+model DriverShiftSession {
+  id                 String                 @id @default(uuid())
+  userId             String
+  user               User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status             DriverShiftStatus      @default(ACTIVE)
+  vehicleLabel       String?
+  startedAt          DateTime               @default(now())
+  lastBreakStartedAt DateTime?
+  lastBreakEndedAt   DateTime?
+  totalBreakMinutes  Int                    @default(0)
+  recommendedRestAt  DateTime
+  endedAt            DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  checkIns           DriverFatigueCheckIn[]
+
+  @@index([userId, status, startedAt])
+}
+
+model DriverFatigueCheckIn {
+  id           String              @id @default(uuid())
+  sessionId    String
+  session      DriverShiftSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action       DriverFatigueAction
+  fatigueScore Int
+  symptoms     String[]
+  advisory     String
+  notes        String?
+  recordedAt   DateTime            @default(now())
+  clientId     String?
+
+  @@unique([userId, clientId])
+  @@index([sessionId, recordedAt])
+}
+
+model StaffBuddyRequest {
+  id                   String             @id @default(uuid())
+  requesterId          String
+  requester            User               @relation("BuddyRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  accepterId           String?
+  accepter             User?              @relation("BuddyAccepter", fields: [accepterId], references: [id], onDelete: SetNull)
+  requestType          EscortRequestType  @default(STAFF_ESCORT)
+  workplaceName        String
+  originLabel          String
+  destinationLabel     String
+  meetupNote           String?
+  departureWindowStart DateTime
+  departureWindowEnd   DateTime
+  status               BuddyRequestStatus @default(OPEN)
+  assignedAt           DateTime?
+  acknowledgedAt       DateTime?
+  acceptedAt           DateTime?
+  startedAt            DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  @@index([status, requestType, workplaceName, departureWindowStart])
+  @@index([requesterId])
+}
+
+model WorkplaceDuressAlert {
+  id                      String            @id @default(uuid())
+  userId                  String
+  user                    User              @relation("DuressUser", fields: [userId], references: [id], onDelete: Cascade)
+  workplaceName           String
+  locationLabel           String
+  lat                     Float?
+  lon                     Float?
+  locationUpdatedAt       DateTime?
+  silentMode              Boolean           @default(true)
+  ackTimeoutSeconds       Int               @default(120)
+  ackDeadlineAt           DateTime
+  escalatedAt             DateTime?
+  notifiedResponderIds String[]
+  clientId                String?
+  status                  DuressAlertStatus @default(ACTIVE)
+  responderId             String?
+  responder               User?             @relation("DuressResponder", fields: [responderId], references: [id], onDelete: SetNull)
+  responderName           String?
+  acknowledgedAt          DateTime?
+  resolvedAt              DateTime?
+  resolutionNote          String?
+  createdAt               DateTime          @default(now())
+  updatedAt               DateTime          @updatedAt
+
+  @@unique([userId, clientId])
+  @@index([status, workplaceName, createdAt])
+  @@index([userId, createdAt])
+}
+
+model HealthcareBuddySession {
+  id                     String                       @id @default(uuid())
+  userId                 String
+  user                   User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workplaceName          String
+  shiftLabel             String
+  buddyContactName       String?
+  buddyContactPhone      String?
+  checkInIntervalMinutes Int                          @default(30)
+  graceMinutes           Int                          @default(5)
+  status                 HealthcareBuddySessionStatus @default(ACTIVE)
+  startedAt              DateTime                     @default(now())
+  nextCheckInDueAt       DateTime
+  lastCheckInAt          DateTime?
+  missedCount            Int                          @default(0)
+  escalatedAt            DateTime?
+  endedAt                DateTime?
+  clientLastCheckInId    String?
+  updatedAt              DateTime                     @updatedAt
+
+  @@unique([userId, clientLastCheckInId])
+  @@index([userId, status, startedAt])
+}
+
+model ConfidentialIncidentReport {
+  id                 String                         @id @default(uuid())
+  referenceCode      String                         @unique
+  reporterId         String
+  reporter           User                           @relation("ConfidentialReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  workplaceName      String
+  locationArea       String
+  lat                Float?
+  lon                Float?
+  category           ConfidentialIncidentCategory
+  severity           ReportSeverity                 @default(HIGH)
+  description        String
+  isAnonymous        Boolean                        @default(true)
+  status             ConfidentialIncidentStatus     @default(SUBMITTED)
+  assignedReviewerId String?
+  escalatedToTarget  String?
+  acknowledgedAt     DateTime?
+  escalatedAt        DateTime?
+  resolvedAt         DateTime?
+  resolutionNote     String?
+  createdAt          DateTime                       @default(now())
+  updatedAt          DateTime                       @updatedAt
+  attachments        ConfidentialReportAttachment[]
+  auditLogs          ConfidentialReportAuditLog[]
+
+  @@index([reporterId, createdAt])
+  @@index([status, createdAt])
+}
+
+model ConfidentialReportAttachment {
+  id             String                     @id @default(uuid())
+  reportId       String
+  report         ConfidentialIncidentReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  attachmentType EvidenceAttachmentType
+  label          String
+  referenceValue String
+  sha256Checksum String?
+  createdAt      DateTime                   @default(now())
+
+  @@index([reportId])
+}
+
+model ConfidentialReportAuditLog {
+  id        String                     @id @default(uuid())
+  reportId  String
+  report    ConfidentialIncidentReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  actorId   String
+  actorRole String
+  action    String
+  note      String?
+  createdAt DateTime                   @default(now())
+
+  @@index([reportId, createdAt])
+}
+
+model CommuterJourney {
+  id                  String                @id @default(uuid())
+  userId              String
+  user                User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  linkedTripId        String?
+  linkedTrip          Trip?                 @relation(fields: [linkedTripId], references: [id], onDelete: SetNull)
+  title               String
+  originLabel         String
+  destinationLabel    String
+  rendezvousPoint     String?
+  expectedArrivalAt   DateTime
+  checkInGraceMinutes Int                   @default(10)
+  status              CommuterJourneyStatus @default(PLANNED)
+  arrivedAt           DateTime?
+  assistedAt          DateTime?
+  assistanceNote      String?
+  clientConfirmId     String?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  legs                CommuterJourneyLeg[]
+
+  @@unique([userId, clientConfirmId])
+  @@index([userId, status, expectedArrivalAt])
+}
+
+model CommuterJourneyLeg {
+  id          String           @id @default(uuid())
+  journeyId   String
+  journey     CommuterJourney  @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  orderIndex  Int
+  mode        TransitLegMode
+  fromLabel   String
+  toLabel     String
+  lat         Float?
+  lon         Float?
+  notes       String?
+  status      TransitLegStatus @default(PENDING)
+  completedAt DateTime?
+
+  @@index([journeyId, orderIndex])
+}
+
+model SavedPlace {
+  id        String             @id @default(uuid())
+  userId    String
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label     String
+  category  SavedPlaceCategory @default(FAVORITE)
+  address   String
+  lat       Float
+  lon       Float
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@index([userId, category, createdAt])
+}
+
+model CollectiveSegmentMemory {
+  id                        String                         @id @default(uuid())
+  segmentKey                String
+  segmentName               String
+  timeWindow                CollectiveTimeWindow
+  centerLat                 Float
+  centerLon                 Float
+  distinctContributorsCount Int                            @default(0)
+  weightedEvidenceScore     Float                          @default(0)
+  lastContributedAt         DateTime                       @default(now())
+  expiresAt                 DateTime
+  createdAt                 DateTime                       @default(now())
+  updatedAt                 DateTime                       @updatedAt
+  contributors              CollectiveSegmentContributor[]
+
+  @@unique([segmentKey, timeWindow])
+  @@index([timeWindow, expiresAt])
+  @@index([centerLat, centerLon])
+}
+
+model CollectiveSegmentContributor {
+  id                String                @id @default(uuid())
+  segmentMemoryId   String
+  segmentMemory     CollectiveSegmentMemory @relation(fields: [segmentMemoryId], references: [id], onDelete: Cascade)
+  userId            String
+  user              User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastContributedAt DateTime              @default(now())
+  expiresAt         DateTime
+
+  @@unique([segmentMemoryId, userId])
+  @@index([userId])
+  @@index([expiresAt])
 }

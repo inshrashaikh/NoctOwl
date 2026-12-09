@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Valhalla } from '@iwpnd/valhalla-ts/dist/valhalla';
+import { CollectiveRouteService } from './collective-route.service';
 import { RoutingController } from './routing.controller';
 import {
   RoutingService,
@@ -20,8 +21,9 @@ import {
         return new Valhalla(url, { timeout: 10000 });
       },
     },
+    CollectiveRouteService,
     RoutingService,
   ],
-  exports: [RoutingService],
+  exports: [RoutingService, CollectiveRouteService],
 })
 export class RoutingModule {}

@@ -1,4 +1,4 @@
-import { ApiError, apiClient } from "@/lib/api";
+import { apiClient } from "@/lib/api";
 
 describe("apiClient (httpOnly cookie proxy)", () => {
   const originalFetch = global.fetch;

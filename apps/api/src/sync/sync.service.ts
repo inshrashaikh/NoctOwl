@@ -1,19 +1,23 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   Optional,
 } from '@nestjs/common';
-import { HarshEventType, Prisma, TripStatus } from '@prisma/client';
+import { HarshEventType, Prisma, Role, TripStatus } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import {
   IsEnum,
+  IsIn,
   IsLatitude,
   IsLongitude,
   IsNumber,
   IsOptional,
+  IsString,
   IsUUID,
   Max,
+  MaxLength,
   Min,
   validate,
 } from 'class-validator';
@@ -21,7 +25,16 @@ import { GeofencingService } from '../geofencing/geofencing.service';
 import { CommunityReportsService } from '../maps/community-reports.service';
 import { CreateCommunityReportDto } from '../maps/dto/night-intelligence.dto';
 import { NotificationService } from '../notifications/notification.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { CommuterSafetyService } from '../role-modules/commuter-safety.service';
+import { DriverGuardianService } from '../role-modules/driver-guardian.service';
+import {
+  DriverFatigueCheckInDto,
+  HealthcareBuddyCheckInDto,
+  TriggerWorkplaceDuressDto,
+} from '../role-modules/dto/role-modules.dto';
+import { HospitalGuardianService } from '../role-modules/hospital-guardian.service';
 import { TrackingService } from '../tracking/tracking.service';
 import { TripsService } from '../trips/trips.service';
 import {
@@ -78,6 +91,19 @@ class SyncGeofencePayload {
   lon!: number;
 }
 
+class SyncCommuterArrivalPayload {
+  @IsUUID()
+  journeyId!: string;
+
+  @IsIn(['ARRIVED', 'ASSISTANCE_REQUESTED'])
+  outcome!: 'ARRIVED' | 'ASSISTANCE_REQUESTED';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(240)
+  assistanceNote?: string;
+}
+
 export interface SyncBatchError {
   clientId: string;
   reason: string;
@@ -101,6 +127,10 @@ export class SyncService {
     @Optional() private readonly notificationService?: NotificationService,
     @Optional()
     private readonly communityReportsService?: CommunityReportsService,
+    @Optional() private readonly prisma?: PrismaService,
+    @Optional() private readonly driverGuardianService?: DriverGuardianService,
+    @Optional() private readonly commuterSafetyService?: CommuterSafetyService,
+    @Optional() private readonly hospitalGuardianService?: HospitalGuardianService,
   ) {}
 
   async processBatch(
@@ -232,6 +262,108 @@ export class SyncService {
         }
         return;
       }
+
+      case SyncActionType.DRIVER_FATIGUE_CHECKIN: {
+        await this.assertRolePermission(userId, 'role:driver');
+        if (this.driverGuardianService) {
+          const payload = await this.validatePayload(
+            DriverFatigueCheckInDto,
+            action.payload,
+          );
+          await this.driverGuardianService.recordFatigueCheckIn(userId, {
+            ...payload,
+            clientId: payload.clientId ?? action.clientId,
+          });
+        }
+        return;
+      }
+
+      case SyncActionType.COMMUTER_ARRIVAL_CONFIRM: {
+        await this.assertRolePermission(userId, 'navigation:use');
+        if (this.commuterSafetyService) {
+          const payload = await this.validatePayload(
+            SyncCommuterArrivalPayload,
+            action.payload,
+          );
+          await this.commuterSafetyService.confirmArrivalOrAssist(
+            userId,
+            payload.journeyId,
+            {
+              outcome: payload.outcome,
+              assistanceNote: payload.assistanceNote,
+              clientConfirmId: action.clientId,
+            },
+          );
+        }
+        return;
+      }
+
+      case SyncActionType.HEALTHCARE_SILENT_SOS: {
+        await this.assertRolePermission(userId, 'role:healthcare');
+        if (this.hospitalGuardianService) {
+          const payload = await this.validatePayload(
+            TriggerWorkplaceDuressDto,
+            action.payload,
+          );
+          await this.hospitalGuardianService.triggerDuress(userId, {
+            ...payload,
+            clientId: payload.clientId ?? action.clientId,
+          });
+        }
+        return;
+      }
+
+      case SyncActionType.HEALTHCARE_BUDDY_CHECKIN: {
+        await this.assertRolePermission(userId, 'role:healthcare');
+        if (this.hospitalGuardianService) {
+          const payload = await this.validatePayload(
+            HealthcareBuddyCheckInDto,
+            action.payload,
+          );
+          await this.hospitalGuardianService.recordBuddyCheckIn(userId, {
+            ...payload,
+            clientId: payload.clientId ?? action.clientId,
+          });
+        }
+        return;
+      }
+    }
+  }
+
+  private async assertRolePermission(
+    userId: string,
+    permissionCode: string,
+  ): Promise<void> {
+    if (!this.prisma) return;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        role: true,
+        userRoles: {
+          where: { isActive: true },
+          select: {
+            role: {
+              select: {
+                permissions: {
+                  select: { permission: { select: { code: true } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!user) {
+      throw new ForbiddenException('User not found');
+    }
+    if (user.role === Role.ADMIN) return;
+    const held = user.userRoles.some((ur) =>
+      ur.role.permissions.some((rp) => rp.permission.code === permissionCode),
+    );
+    if (!held) {
+      throw new ForbiddenException(
+        `Missing required role permission: ${permissionCode}`,
+      );
     }
   }
 

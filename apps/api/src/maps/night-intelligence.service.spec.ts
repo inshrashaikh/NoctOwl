@@ -410,7 +410,13 @@ describe('NightIntelligenceService', () => {
       timePreset: 'LAST_30D',
     });
     expect(org.aggregationThreshold).toBe(MIN_AGGREGATION_THRESHOLD);
-    expect(org.workforceCoverageSummary).toHaveLength(5);
+    expect(org.workforceCoverageSummary).toHaveLength(4);
+    expect(org.workforceCoverageSummary.map((w) => w.workforce)).toEqual([
+      'DRIVER',
+      'DELIVERY_PARTNER',
+      'HEALTHCARE',
+      'NIGHT_SHIFT_WORKER',
+    ]);
     expect(org.insights.historicalComparison.available).toBe(true);
   });
 

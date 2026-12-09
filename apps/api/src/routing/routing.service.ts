@@ -7,6 +7,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -23,8 +24,19 @@ import {
   point,
   pointToLineDistance,
 } from '@turf/turf';
-import { Prisma, Profession, Trip, TripStatus } from '@prisma/client';
+import {
+  Prisma,
+  Profession,
+  ReportModerationStatus,
+  Trip,
+  TripStatus,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  CollectiveRouteMemorySummary,
+  CollectiveRouteService,
+  resolveCollectiveTimeWindow,
+} from './collective-route.service';
 import { CoverageStatus, evaluateTripCoverage } from './geography.util';
 import { decodePolyline } from './polyline.util';
 
@@ -72,6 +84,8 @@ export interface PublicPresenceSummary {
   limitation: string;
 }
 
+export type { CollectiveRouteMemorySummary } from './collective-route.service';
+
 export interface RouteScoringDetail {
   scoringVersion: string;
   riskScore: number | null;
@@ -79,6 +93,7 @@ export interface RouteScoringDetail {
   riskFactors: string[];
   blackSpotsOnRoute: number;
   publicPresence: PublicPresenceSummary;
+  collectiveRouteMemory?: CollectiveRouteMemorySummary;
   scoringFactors: {
     accidentRisk: number;
     verifiedHazard: number;
@@ -109,6 +124,7 @@ export interface RouteCalculationResult {
   riskFactors?: string[];
   blackSpotsOnRoute?: number;
   publicPresence?: PublicPresenceSummary;
+  collectiveRouteMemory?: CollectiveRouteMemorySummary;
   scoringVersion?: string;
   scoringFactors?: RouteScoringDetail['scoringFactors'];
 }
@@ -126,6 +142,7 @@ export interface SafeRouteResult {
   riskFactors: string[];
   blackSpotsOnRoute?: number;
   publicPresence: PublicPresenceSummary;
+  collectiveRouteMemory?: CollectiveRouteMemorySummary;
   fallback?: boolean;
   reason?: string;
 }
@@ -143,6 +160,7 @@ export class RoutingService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(VALHALLA_CLIENT) private readonly valhalla: ValhallaClient,
+    @Optional() private readonly collectiveRouteService?: CollectiveRouteService,
   ) {}
 
   async calculateRoute(
@@ -220,7 +238,12 @@ export class RoutingService {
   async calculateSafeRoute(
     param1: string,
     param2: string,
-    destinationCoords?: { endLat?: number; endLon?: number },
+    routeCoords?: {
+      startLat?: number;
+      startLon?: number;
+      endLat?: number;
+      endLon?: number;
+    },
   ): Promise<SafeRouteResult> {
     let trip = await this.prisma.trip.findUnique({ where: { id: param1 } });
     let tripId = param1;
@@ -238,15 +261,28 @@ export class RoutingService {
 
     trip = await this.findOwnedTrip(tripId, userId);
 
-    if (
-      destinationCoords?.endLat !== undefined &&
-      destinationCoords?.endLon !== undefined
-    ) {
+    const hasStartOverride =
+      routeCoords?.startLat !== undefined &&
+      routeCoords?.startLon !== undefined;
+    const hasEndOverride =
+      routeCoords?.endLat !== undefined && routeCoords?.endLon !== undefined;
+
+    if (hasStartOverride || hasEndOverride) {
       trip = await this.prisma.trip.update({
         where: { id: tripId },
         data: {
-          endLat: destinationCoords.endLat,
-          endLon: destinationCoords.endLon,
+          ...(hasStartOverride
+            ? {
+                startLat: routeCoords!.startLat,
+                startLon: routeCoords!.startLon,
+              }
+            : {}),
+          ...(hasEndOverride
+            ? {
+                endLat: routeCoords!.endLat,
+                endLon: routeCoords!.endLon,
+              }
+            : {}),
         },
       });
     }
@@ -514,6 +550,7 @@ export class RoutingService {
       riskFactors: recScore.riskFactors,
       blackSpotsOnRoute: recScore.blackSpotsOnRoute,
       publicPresence: recScore.publicPresence,
+      collectiveRouteMemory: recScore.collectiveRouteMemory,
       ...(isFallback ? { fallback: true, reason: 'valhalla_timeout' } : {}),
     };
   }
@@ -693,15 +730,21 @@ export class RoutingService {
     if (intersectingSegments.length > 0) {
       // M20 formula: riskScore = 1 - ∏(1 - segmentRisk_i * lengthWeight_i)
       let product = 1.0;
+      const istHour = new Date(Date.now() + 330 * 60 * 1000).getUTCHours();
+      const isNightHours = istHour >= 18 || istHour < 6;
       for (const seg of intersectingSegments) {
-        const segmentRisk = Math.min(1.0, Math.max(0.1, seg.riskLevel / 5.0));
+        const nightBoost = isNightHours && seg.nightRisk ? 0.08 : 0;
+        const segmentRisk = Math.min(
+          1.0,
+          Math.max(0.1, seg.riskLevel / 5.0) + nightBoost,
+        );
         const lengthWeight = Math.min(
           1.0,
           Math.max(0.05, seg.lengthKm / totalRouteKm),
         );
         product *= 1.0 - segmentRisk * lengthWeight;
         riskFactors.push(
-          `${seg.name} (Risk Level: ${seg.riskLevel}/5, Lighting: ${seg.lighting ?? 'unknown'}, Night Risk: ${seg.nightRisk ? 'Yes' : 'No'})`,
+          `${seg.name} (Risk Level: ${seg.riskLevel}/5, Lighting: ${seg.lighting ?? 'unknown'}, Night Risk: ${seg.nightRisk ? 'Yes' : 'No'}${nightBoost > 0 ? ' · Active night weighting' : ''})`,
         );
       }
       baseRiskScore = Number((1.0 - product).toFixed(3));
@@ -798,9 +841,107 @@ export class RoutingService {
       }
     }
 
+    // Check time-aware community incident reports (verified weighted higher than unverified)
+    let communityHazardPenalty = 0;
+    let verifiedCommunityReports = 0;
+    let unverifiedCommunityReports = 0;
+    try {
+      if (this.prisma.communityReport?.findMany) {
+        const minLat = Math.min(startLat, endLat) - 0.015;
+        const maxLat = Math.max(startLat, endLat) + 0.015;
+        const minLon = Math.min(startLon, endLon) - 0.015;
+        const maxLon = Math.max(startLon, endLon) + 0.015;
+        const reports = await this.prisma.communityReport.findMany({
+          where: {
+            deletedAt: null,
+            expiresAt: { gt: new Date() },
+            moderationStatus: {
+              in: [
+                ReportModerationStatus.VERIFIED,
+                ReportModerationStatus.UNVERIFIED,
+              ],
+            },
+            lat: { gte: minLat, lte: maxLat },
+            lon: { gte: minLon, lte: maxLon },
+          },
+          select: {
+            lat: true,
+            lon: true,
+            moderationStatus: true,
+          },
+          take: 200,
+        });
+
+        for (const r of reports) {
+          const d = pointToLineDistance(point([r.lon, r.lat]), routeLine, {
+            units: 'meters',
+          });
+          if (d <= 250) {
+            if (r.moderationStatus === ReportModerationStatus.VERIFIED) {
+              verifiedCommunityReports++;
+            } else {
+              unverifiedCommunityReports++;
+            }
+          }
+        }
+        if (verifiedCommunityReports > 0) {
+          communityHazardPenalty += Math.min(
+            0.25,
+            verifiedCommunityReports * 0.08,
+          );
+          riskFactors.push(
+            `${verifiedCommunityReports} verified community incident report(s) within 250m`,
+          );
+        }
+        if (unverifiedCommunityReports > 0) {
+          communityHazardPenalty += Math.min(
+            0.08,
+            unverifiedCommunityReports * 0.025,
+          );
+          riskFactors.push(
+            `${unverifiedCommunityReports} unverified community report(s) within 250m`,
+          );
+        }
+      }
+    } catch {
+      // Non-fatal community report lookup
+    }
+
+    // Collective Route Memory: time-window-separated, decayed, distinct-contributor (k >= 5)
+    let collectiveRouteMemory: CollectiveRouteMemorySummary;
+    if (this.collectiveRouteService) {
+      collectiveRouteMemory =
+        await this.collectiveRouteService.evaluateCorridorMemory(
+          coordinates,
+          verifiedCommunityReports,
+        );
+    } else {
+      const timeWindow = resolveCollectiveTimeWindow();
+      collectiveRouteMemory = {
+        available: false,
+        minimumThreshold: 5,
+        timeWindow,
+        distinctUsersBucket: 'SUPPRESSED',
+        freshnessWeight: 0,
+        staleContributorsReduced: 0,
+        verifiedCommunityReports,
+        method: 'CONSENTED_COMPLETED_JOURNEYS',
+        disclaimer:
+          'Community usage reflects opted-in completed journeys in this time window only. Route popularity is NOT proof of safety.',
+        note: `Insufficient consented community route evidence for the ${timeWindow.replace('_', ' ')} window (k < 5 privacy threshold). Limited evidence is never treated as safety.`,
+      };
+    }
+
     const finalRiskScore = Math.min(
       1.0,
-      Number((baseRiskScore + blackSpotPenalty + userHarshPenalty).toFixed(3)),
+      Number(
+        (
+          baseRiskScore +
+          blackSpotPenalty +
+          communityHazardPenalty +
+          userHarshPenalty
+        ).toFixed(3),
+      ),
     );
 
     let safeZonesNearby = 0;
@@ -836,11 +977,16 @@ export class RoutingService {
     const dataConfidence = Number(
       Math.min(
         1,
-        0.35 +
-          (intersectingSegments.length > 0 ? 0.45 : 0) +
-          (streetNames.length > 0 ? 0.2 : 0),
+        (intersectingSegments.length > 0 ? 0.35 + 0.45 : 0.2) +
+          (streetNames.length > 0 ? 0.15 : 0) +
+          (verifiedCommunityReports > 0 ? 0.05 : 0),
       ).toFixed(2),
     );
+    if (intersectingSegments.length === 0 && verifiedCommunityReports === 0) {
+      riskFactors.push(
+        'Sparse corridor intelligence in database; limited evidence does not indicate zero risk.',
+      );
+    }
     const lightingDeficiency =
       intersectingSegments.length === 0
         ? 0.5
@@ -889,9 +1035,12 @@ export class RoutingService {
         limitation:
           'Real-time crowd density is unavailable; visibility is estimated from road class, street-lighting records, and nearby safe zones. Missing data is never treated as zero risk.',
       },
+      collectiveRouteMemory,
       scoringFactors: {
         accidentRisk: Number(baseRiskScore.toFixed(3)),
-        verifiedHazard: Number(blackSpotPenalty.toFixed(3)),
+        verifiedHazard: Number(
+          (blackSpotPenalty + communityHazardPenalty).toFixed(3),
+        ),
         lightingDeficiency,
         isolationEstimate: Number((1 - visibilityScore).toFixed(2)),
         userHarshPenalty: Number(userHarshPenalty.toFixed(3)),
@@ -900,6 +1049,43 @@ export class RoutingService {
         ),
       },
     };
+  }
+
+  async selectRouteAlternative(
+    tripId: string,
+    userId: string,
+    legs: TrimmedRouteLeg[],
+    routeSummary: TrimmedRouteSummary,
+  ): Promise<{ cached: true; tripId: string }> {
+    const trip = await this.findOwnedTrip(tripId, userId);
+    if (
+      trip.status !== TripStatus.PLANNED &&
+      trip.status !== TripStatus.ACTIVE
+    ) {
+      throw new BadRequestException(
+        'Selected route can only be updated for PLANNED or ACTIVE trips',
+      );
+    }
+
+    const trimmedRoute: TrimmedRouteData = {
+      trip: {
+        summary: routeSummary,
+        legs,
+      },
+    };
+
+    await this.prisma.routeCache.upsert({
+      where: { tripId },
+      create: {
+        tripId,
+        routeData: trimmedRoute as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        routeData: trimmedRoute as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    return { cached: true, tripId };
   }
 
   private async findOwnedTrip(tripId: string, userId: string): Promise<Trip> {

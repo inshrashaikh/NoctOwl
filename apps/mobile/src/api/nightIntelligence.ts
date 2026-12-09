@@ -50,7 +50,6 @@ export type WorkforceContextCode =
   | 'DRIVER'
   | 'DELIVERY_PARTNER'
   | 'HEALTHCARE'
-  | 'SECURITY_GUARD'
   | 'NIGHT_SHIFT_WORKER';
 
 export interface NightMapFilters {
@@ -577,6 +576,42 @@ export async function deleteMyCommunityReport(
 ): Promise<{ deleted: true; id: string }> {
   const res = await apiClient.delete<{ deleted: true; id: string }>(
     `/maps/intelligence/reports/${reportId}`,
+  );
+  return res.data;
+}
+
+export interface CollectiveCorridorMemoryResponse {
+  timeWindow: 'EVENING' | 'LATE_NIGHT' | 'EARLY_MORNING' | 'DAYTIME';
+  minimumThreshold: number;
+  available: boolean;
+  suppressedSegmentsCount: number;
+  verifiedReportsCount: number;
+  disclaimer: string;
+  insufficientEvidenceMessage: string | null;
+  segments: Array<{
+    segmentKey: string;
+    segmentName: string;
+    timeWindow: string;
+    centerLat: number;
+    centerLon: number;
+    distinctUsersBucket: string;
+    weightedEvidenceScore: number;
+    freshnessLabel: 'FRESH' | 'AGING' | 'STALE_DECAYED';
+    lastContributedAt: string;
+    expiresAt: string;
+    note: string;
+  }>;
+}
+
+export async function fetchCollectiveRouteMemory(params: {
+  lat: number;
+  lon: number;
+  radiusMeters?: number;
+  timeWindow?: 'EVENING' | 'LATE_NIGHT' | 'EARLY_MORNING' | 'DAYTIME';
+}): Promise<CollectiveCorridorMemoryResponse> {
+  const res = await apiClient.get<CollectiveCorridorMemoryResponse>(
+    '/maps/intelligence/collective-routes',
+    { params },
   );
   return res.data;
 }

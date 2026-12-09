@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AppRoleCode,
@@ -12,8 +13,10 @@ import {
   Prisma,
   Profession,
   Role,
+  SavedPlaceCategory,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CollectiveRouteService } from '../routing/collective-route.service';
 import { CreateContactDto } from './dto/create-contact.dto';
 import { CreateGuardianDto } from './dto/create-guardian.dto';
 import { EscalationConfigDto } from './dto/escalation-config.dto';
@@ -24,6 +27,7 @@ import {
   SwitchActiveRoleDto,
 } from './dto/guardian-sharing.dto';
 import { OnboardingDto } from './dto/onboarding.dto';
+import { CreateSavedPlaceDto } from './dto/saved-place.dto';
 import { UpdateContactDto } from './dto/update-contact.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 
@@ -73,7 +77,10 @@ const USER_PROFILE_SELECT = {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly collectiveRouteService?: CollectiveRouteService,
+  ) {}
 
   async getProfile(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -352,6 +359,13 @@ export class UsersService {
               : { revokedAt: new Date() }),
           },
         });
+        if (
+          consent.consentType === 'PATTERN_ANALYSIS' &&
+          !consent.granted &&
+          this.collectiveRouteService
+        ) {
+          await this.collectiveRouteService.revokeUserContributions(userId);
+        }
       }
     }
 
@@ -911,6 +925,56 @@ export class UsersService {
         harshBreakdown,
       },
     };
+  }
+
+  async listSavedPlaces(userId: string) {
+    if (!this.prisma.savedPlace?.findMany) {
+      return [];
+    }
+    return this.prisma.savedPlace.findMany({
+      where: { userId },
+      orderBy: [{ createdAt: 'desc' }],
+      take: 25,
+    });
+  }
+
+  async createSavedPlace(userId: string, dto: CreateSavedPlaceDto) {
+    if (!this.prisma.savedPlace?.create) {
+      throw new BadRequestException('Saved places storage is unavailable');
+    }
+    const existingCount = await this.prisma.savedPlace.count({
+      where: { userId },
+    });
+    if (existingCount >= 20) {
+      throw new BadRequestException('Maximum of 20 saved places allowed');
+    }
+    return this.prisma.savedPlace.create({
+      data: {
+        userId,
+        label: dto.label.trim(),
+        category: dto.category ?? SavedPlaceCategory.FAVORITE,
+        address: dto.address.trim(),
+        lat: dto.lat,
+        lon: dto.lon,
+      },
+    });
+  }
+
+  async deleteSavedPlace(userId: string, placeId: string) {
+    if (!this.prisma.savedPlace?.findUnique) {
+      throw new NotFoundException('Saved place not found');
+    }
+    const place = await this.prisma.savedPlace.findUnique({
+      where: { id: placeId },
+    });
+    if (!place) {
+      throw new NotFoundException('Saved place not found');
+    }
+    if (place.userId !== userId) {
+      throw new ForbiddenException('You do not own this saved place');
+    }
+    await this.prisma.savedPlace.delete({ where: { id: placeId } });
+    return { deleted: true, id: placeId };
   }
 
   private async findOwnedContact(

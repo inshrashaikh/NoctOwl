@@ -23,6 +23,7 @@ import {
   ThrottleIncrementResult,
 } from '../../src/redis/redis.service';
 import { GUARDIAN_ESCALATION_QUEUE } from '../../src/escalation/escalation.processor';
+import { ROLE_SAFETY_TIMERS_QUEUE } from '../../src/role-modules/role-safety-timers.processor';
 import { INACTIVITY_QUEUE } from '../../src/tracking/inactivity.processor';
 import {
   VALHALLA_CLIENT,
@@ -468,6 +469,7 @@ export async function getTestApp(): Promise<INestApplication> {
     if (process.env.USE_REAL_REDIS !== 'true') {
       const genericQueueMock = {
         add: jest.fn().mockResolvedValue({ id: `mock-${Date.now()}` }),
+        getJob: jest.fn().mockResolvedValue(null),
         remove: jest.fn().mockResolvedValue(undefined),
       };
       builder
@@ -478,6 +480,8 @@ export async function getTestApp(): Promise<INestApplication> {
         .overrideProvider(getQueueToken(GUARDIAN_ESCALATION_QUEUE))
         .useValue(genericQueueMock)
         .overrideProvider(getQueueToken(INACTIVITY_QUEUE))
+        .useValue(genericQueueMock)
+        .overrideProvider(getQueueToken(ROLE_SAFETY_TIMERS_QUEUE))
         .useValue(genericQueueMock);
     }
 

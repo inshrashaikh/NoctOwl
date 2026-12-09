@@ -7,7 +7,6 @@ export type AppRoleCode =
   | 'NURSE'
   | 'DOCTOR'
   | 'HOSPITAL_STAFF'
-  | 'SECURITY_GUARD'
   | 'NIGHT_SHIFT_WORKER'
   | 'STUDENT'
   | 'GENERAL_COMMUTER'
@@ -141,6 +140,51 @@ export async function updateEscalationConfig(
   const res = await apiClient.patch<UserProfile>(
     '/users/me/escalation-config',
     config,
+  );
+  return res.data;
+}
+
+export type SavedPlaceCategory =
+  | 'HOME'
+  | 'WORK'
+  | 'CAMPUS'
+  | 'HOSPITAL'
+  | 'FAVORITE';
+
+export interface SavedPlaceItem {
+  id: string;
+  label: string;
+  category: SavedPlaceCategory;
+  address: string;
+  lat: number;
+  lon: number;
+  createdAt: string;
+}
+
+export async function listSavedPlaces(): Promise<SavedPlaceItem[]> {
+  const res = await apiClient.get<SavedPlaceItem[]>('/users/me/saved-places');
+  return res.data;
+}
+
+export async function createSavedPlace(input: {
+  label: string;
+  category?: SavedPlaceCategory;
+  address: string;
+  lat: number;
+  lon: number;
+}): Promise<SavedPlaceItem> {
+  const res = await apiClient.post<SavedPlaceItem>(
+    '/users/me/saved-places',
+    input,
+  );
+  return res.data;
+}
+
+export async function deleteSavedPlace(
+  id: string,
+): Promise<{ deleted: true; id: string }> {
+  const res = await apiClient.delete<{ deleted: true; id: string }>(
+    `/users/me/saved-places/${id}`,
   );
   return res.data;
 }

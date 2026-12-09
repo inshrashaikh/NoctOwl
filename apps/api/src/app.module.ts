@@ -19,6 +19,7 @@ import { EscalationModule } from './escalation/escalation.module';
 import { GeofencingModule } from './geofencing/geofencing.module';
 import { HealthController } from './health/health.controller';
 import { MapsModule } from './maps/maps.module';
+import { RoleModulesModule } from './role-modules/role-modules.module';
 import { MetricsMiddleware } from './metrics/metrics.middleware';
 import { MetricsModule } from './metrics/metrics.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -77,6 +78,7 @@ import { UsersModule } from './users/users.module';
     EscalationModule,
     GeofencingModule,
     MapsModule,
+    RoleModulesModule,
     SyncModule,
     AdminModule,
   ],

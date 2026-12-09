@@ -5,7 +5,6 @@ export type AppRoleCode =
   | "NURSE"
   | "DOCTOR"
   | "HOSPITAL_STAFF"
-  | "SECURITY_GUARD"
   | "NIGHT_SHIFT_WORKER"
   | "STUDENT"
   | "GENERAL_COMMUTER"

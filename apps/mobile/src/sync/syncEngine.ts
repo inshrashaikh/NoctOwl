@@ -50,7 +50,9 @@ export function isTerminalSyncError(reason: string): boolean {
     normalized.includes('invalid payload') ||
     normalized.includes('validation') ||
     normalized.includes('already submitted a similar report') ||
-    normalized.includes('consent is required')
+    normalized.includes('consent is required') ||
+    normalized.includes('missing required role permission') ||
+    normalized.includes('missing required permission')
   );
 }
 

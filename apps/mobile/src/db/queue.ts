@@ -7,7 +7,11 @@ export type OfflineActionType =
   | 'GEOFENCE_CHECK'
   | 'EMERGENCY'
   | 'HARSH_EVENT'
-  | 'COMMUNITY_REPORT';
+  | 'COMMUNITY_REPORT'
+  | 'DRIVER_FATIGUE_CHECKIN'
+  | 'COMMUTER_ARRIVAL_CONFIRM'
+  | 'HEALTHCARE_SILENT_SOS'
+  | 'HEALTHCARE_BUDDY_CHECKIN';
 
 export interface OfflineQueueItem {
   id: string;

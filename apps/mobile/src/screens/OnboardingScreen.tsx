@@ -29,7 +29,6 @@ const ROLE_OPTIONS: Array<{ label: string; value: AppRoleCode }> = [
   { label: 'Nurse', value: 'NURSE' },
   { label: 'Doctor', value: 'DOCTOR' },
   { label: 'Hospital Staff', value: 'HOSPITAL_STAFF' },
-  { label: 'Security Guard', value: 'SECURITY_GUARD' },
   { label: 'Night-Shift Worker', value: 'NIGHT_SHIFT_WORKER' },
   { label: 'Student', value: 'STUDENT' },
   { label: 'General Commuter', value: 'GENERAL_COMMUTER' },
@@ -110,8 +109,8 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
     });
   };
 
-  const hasHealthcareOrGuard = selectedRoles.some((r) =>
-    ['NURSE', 'DOCTOR', 'HOSPITAL_STAFF', 'SECURITY_GUARD'].includes(r),
+  const hasHealthcare = selectedRoles.some((r) =>
+    ['NURSE', 'DOCTOR', 'HOSPITAL_STAFF'].includes(r),
   );
   const hasDelivery = selectedRoles.includes('DELIVERY_PARTNER');
   const hasDriver = selectedRoles.includes('DRIVER');
@@ -182,7 +181,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
       const occupationProfiles: OccupationProfileInput[] = selectedRoles.map(
         (roleCode) => ({
           roleCode,
-          ...(hasHealthcareOrGuard
+          ...(hasHealthcare
             ? { workplaceName, workLocation, shiftType }
             : {}),
           ...(hasDelivery ? { deliveryPlatform } : {}),
@@ -334,7 +333,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
           <Text style={styles.stepTitle}>
             Step 2: Occupation Details (Optional)
           </Text>
-          {!hasHealthcareOrGuard &&
+          {!hasHealthcare &&
             !hasDelivery &&
             !hasDriver &&
             !hasStudent && (
@@ -343,7 +342,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
               </Text>
             )}
 
-          {hasHealthcareOrGuard && (
+          {hasHealthcare && (
             <>
               <Text style={styles.label}>Hospital / Workplace Name</Text>
               <TextInput

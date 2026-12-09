@@ -28,7 +28,6 @@ export type WorkforceContextFilter =
   | 'DRIVER'
   | 'DELIVERY_PARTNER'
   | 'HEALTHCARE'
-  | 'SECURITY_GUARD'
   | 'NIGHT_SHIFT_WORKER';
 
 export type IntelligenceLayerKey =

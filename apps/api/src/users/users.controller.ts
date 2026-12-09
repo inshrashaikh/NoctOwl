@@ -31,6 +31,7 @@ import {
   SwitchActiveRoleDto,
 } from './dto/guardian-sharing.dto';
 import { OnboardingDto } from './dto/onboarding.dto';
+import { CreateSavedPlaceDto } from './dto/saved-place.dto';
 import { UpdateContactDto } from './dto/update-contact.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UsersService } from './users.service';
@@ -214,5 +215,32 @@ export class UsersController {
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
     return this.usersService.deleteContact(user.userId, id);
+  }
+
+  @Get('saved-places')
+  @ApiOperation({ summary: 'List user saved places (Home, Work, Campus, Hospital, Favorites)' })
+  @ApiResponse({ status: 200, description: 'Saved places returned' })
+  listSavedPlaces(@CurrentUser() user: AuthenticatedUser) {
+    return this.usersService.listSavedPlaces(user.userId);
+  }
+
+  @Post('saved-places')
+  @ApiOperation({ summary: 'Save a place for quick origin/destination selection' })
+  @ApiResponse({ status: 201, description: 'Saved place created' })
+  createSavedPlace(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateSavedPlaceDto,
+  ) {
+    return this.usersService.createSavedPlace(user.userId, dto);
+  }
+
+  @Delete('saved-places/:id')
+  @ApiOperation({ summary: 'Delete a saved place' })
+  @ApiResponse({ status: 200, description: 'Saved place deleted' })
+  deleteSavedPlace(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.usersService.deleteSavedPlace(user.userId, id);
   }
 }

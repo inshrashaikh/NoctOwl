@@ -79,7 +79,6 @@ const WORKFORCE_OPTIONS: Array<{ key: WorkforceContextCode; label: string }> = [
   { key: 'DRIVER', label: 'Drivers' },
   { key: 'DELIVERY_PARTNER', label: 'Delivery Partners' },
   { key: 'HEALTHCARE', label: 'Healthcare Workers' },
-  { key: 'SECURITY_GUARD', label: 'Security Guards' },
   { key: 'NIGHT_SHIFT_WORKER', label: 'Night-Shift Employees' },
 ];
 

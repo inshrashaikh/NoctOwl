@@ -168,6 +168,26 @@ export interface RouteDetail {
     safeZonesNearby: number;
     limitation: string;
   };
+  collectiveRouteMemory?: {
+    available: boolean;
+    minimumThreshold: number;
+    timeWindow?: 'EVENING' | 'LATE_NIGHT' | 'EARLY_MORNING' | 'DAYTIME';
+    distinctUsersBucket: string;
+    freshnessWeight?: number;
+    staleContributorsReduced?: number;
+    verifiedCommunityReports?: number;
+    method: string;
+    disclaimer?: string;
+    note: string;
+  };
+  scoringFactors?: {
+    accidentRisk: number;
+    verifiedHazard: number;
+    lightingDeficiency: number;
+    isolationEstimate: number;
+    userHarshPenalty: number;
+    emergencyAccessBonus: number;
+  };
 }
 
 export interface SafeRouteResponse {
@@ -186,6 +206,7 @@ export interface SafeRouteResponse {
   scoringVersion?: string;
   riskFactors: string[];
   blackSpotsOnRoute?: number;
+  collectiveRouteMemory?: RouteDetail['collectiveRouteMemory'];
   fallback?: boolean;
   reason?: string;
 }
@@ -198,13 +219,18 @@ export interface GeocodeResult {
 
 export async function calculateSafeRoute(
   tripId: string,
-  destination?: { endLat: number; endLon: number },
+  coords?: {
+    startLat?: number;
+    startLon?: number;
+    endLat?: number;
+    endLon?: number;
+  },
 ): Promise<SafeRouteResponse> {
   try {
-    const res = destination
+    const res = coords
       ? await apiClient.post<SafeRouteResponse>(
           `/trips/${tripId}/safe-route`,
-          destination,
+          coords,
         )
       : await apiClient.post<SafeRouteResponse>(`/trips/${tripId}/safe-route`);
     return res.data;
@@ -222,6 +248,20 @@ export async function updateTripDestination(
   const res = await apiClient.patch<TripSummary>(
     `/trips/${tripId}/destination`,
     { endLat, endLon },
+  );
+  return res.data;
+}
+
+export async function selectTripRoute(
+  tripId: string,
+  route: {
+    routeSummary: { length: number; time: number };
+    legs: RouteLeg[];
+  },
+): Promise<{ cached: true; tripId: string }> {
+  const res = await apiClient.post<{ cached: true; tripId: string }>(
+    `/trips/${tripId}/select-route`,
+    route,
   );
   return res.data;
 }

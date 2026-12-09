@@ -1,5 +1,6 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useCallback, useEffect, useState } from 'react';
+import * as Location from 'expo-location';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -13,9 +14,16 @@ import { AxiosError } from 'axios';
 import { logoutApi } from '../api/auth';
 import { getApiBaseUrl } from '../api/client';
 import { createTrip, listTrips } from '../api/trips';
+import { RoleGeometricMark } from '../components/roles/RoleSharedComponents';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuthStore } from '../store/authStore';
 import { TripSummary, useTripStore } from '../store/tripStore';
+import {
+  mapRoleCodeToModule,
+  NOCTOWL_THEME,
+  resolveAvailableRoleModules,
+  ROLE_MODULE_META,
+} from '../theme/noctowlTheme';
 import type { RootStackParamList } from '../../App';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'TripList'>;
@@ -24,7 +32,20 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
   const trips = useTripStore((state) => state.trips);
   const setTrips = useTripStore((state) => state.setTrips);
   const clearAuth = useAuthStore((state) => state.clearAuth);
+  const roles = useAuthStore((state) => state.roles);
+  const permissions = useAuthStore((state) => state.permissions);
+  const activeRoleCode = useAuthStore((state) => state.activeRoleCode);
   const [refreshing, setRefreshing] = useState(false);
+
+  const availableRoleModules = useMemo(
+    () => resolveAvailableRoleModules(roles, permissions),
+    [roles, permissions],
+  );
+  const activeRoleModule = useMemo(() => {
+    const mapped = mapRoleCodeToModule(activeRoleCode);
+    if (mapped && availableRoleModules.includes(mapped)) return mapped;
+    return availableRoleModules[0] ?? null;
+  }, [activeRoleCode, availableRoleModules]);
 
   const loadTrips = useCallback(async () => {
     setRefreshing(true);
@@ -44,8 +65,24 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
 
   const handleCreateTrip = async (): Promise<void> => {
     try {
+      let gpsOrigin: { startLat: number; startLon: number } | undefined;
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (perm.granted) {
+          const last = await Location.getLastKnownPositionAsync();
+          if (last) {
+            gpsOrigin = {
+              startLat: last.coords.latitude,
+              startLon: last.coords.longitude,
+            };
+          }
+        }
+      } catch {
+        // TripDetailScreen handles full GPS detection + manual fallback
+      }
       const created = await createTrip({
         title: `Night Trip ${new Date().toLocaleTimeString()}`,
+        ...(gpsOrigin ?? {}),
       });
       setTrips([created, ...trips]);
       navigation.navigate('TripDetail', { tripId: created.id });
@@ -110,6 +147,14 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
         </Pressable>
         <Pressable
           style={styles.secondaryButton}
+          onPress={() =>
+            navigation.navigate('RoleDashboard', { moduleKey: 'COMMUTER' })
+          }
+        >
+          <Text style={styles.secondaryButtonText}>Journey Hub</Text>
+        </Pressable>
+        <Pressable
+          style={styles.secondaryButton}
           onPress={() => navigation.navigate('Guardians')}
         >
           <Text style={styles.secondaryButtonText}>Guardians</Text>
@@ -127,6 +172,69 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
           <Text style={styles.logoutText}>Sign Out</Text>
         </Pressable>
       </View>
+
+      {activeRoleModule ? (
+        <View style={styles.roleHubCard}>
+          <Pressable
+            style={styles.roleHubTop}
+            onPress={() =>
+              navigation.navigate('RoleDashboard', {
+                moduleKey: activeRoleModule,
+              })
+            }
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${ROLE_MODULE_META[activeRoleModule].title}`}
+          >
+            <RoleGeometricMark
+              kind={activeRoleModule}
+              accent={ROLE_MODULE_META[activeRoleModule].accent}
+            />
+            <View style={styles.roleHubTextWrap}>
+              <Text style={styles.roleHubTitle}>
+                {ROLE_MODULE_META[activeRoleModule].title}
+              </Text>
+              <Text style={styles.roleHubSub}>
+                {ROLE_MODULE_META[activeRoleModule].subtitle}
+              </Text>
+            </View>
+            <Text style={styles.roleHubOpen}>Open</Text>
+          </Pressable>
+
+          {availableRoleModules.length > 1 ? (
+            <View style={styles.roleSwitchRow}>
+              {availableRoleModules.map((key) => {
+                const item = ROLE_MODULE_META[key];
+                const active = key === activeRoleModule;
+                return (
+                  <Pressable
+                    key={key}
+                    style={[
+                      styles.roleChip,
+                      active && {
+                        borderColor: item.accent,
+                        backgroundColor: item.accentTint,
+                      },
+                    ]}
+                    onPress={() =>
+                      navigation.navigate('RoleDashboard', { moduleKey: key })
+                    }
+                    accessibilityRole="button"
+                  >
+                    <Text
+                      style={[
+                        styles.roleChipText,
+                        active && { color: item.accent },
+                      ]}
+                    >
+                      {item.shortLabel}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
 
       <FlatList
         data={trips}
@@ -242,5 +350,59 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     textAlign: 'center',
     marginTop: 40,
+  },
+  roleHubCard: {
+    backgroundColor: NOCTOWL_THEME.bgCard,
+    borderWidth: 1,
+    borderColor: NOCTOWL_THEME.borderStrong,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 14,
+    gap: 10,
+  },
+  roleHubTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 48,
+  },
+  roleHubTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  roleHubTitle: {
+    color: NOCTOWL_THEME.textPrimary,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  roleHubSub: {
+    color: NOCTOWL_THEME.textSecondary,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  roleHubOpen: {
+    color: NOCTOWL_THEME.accentSky,
+    fontSize: 13,
+    fontWeight: '700',
+    paddingHorizontal: 6,
+  },
+  roleSwitchRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  roleChip: {
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: NOCTOWL_THEME.borderSubtle,
+    backgroundColor: NOCTOWL_THEME.bgSurface,
+    justifyContent: 'center',
+  },
+  roleChipText: {
+    color: NOCTOWL_THEME.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

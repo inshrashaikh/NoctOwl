@@ -1,15 +1,20 @@
 from datetime import datetime
-from typing import Dict, List, Tuple, Union
+from typing import List, Tuple, TypedDict
 from app.schemas.risk import RiskRequest
 
 
-def calculate_risk(req: RiskRequest) -> Tuple[float, List[Dict[str, Union[str, float]]]]:
+class RiskFactorDict(TypedDict):
+    name: str
+    contribution: float
+
+
+def calculate_risk(req: RiskRequest) -> Tuple[float, List[RiskFactorDict]]:
     """
     MVP deterministic risk engine. Returns (risk_score, factors).
     Score in [0, 1]. Higher = riskier.
     Factors are approximate rule contributions, not trained SHAP values yet.
     """
-    factors: List[Dict[str, Union[str, float]]] = []
+    factors: List[RiskFactorDict] = []
     base = 0.2
     factors.append({"name": "baseline", "contribution": base})
 

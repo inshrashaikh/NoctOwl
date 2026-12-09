@@ -7,7 +7,7 @@ import { ShieldCheck, CheckCircle2 } from "lucide-react";
 import { useCurrentUser } from "@/hooks/use-auth";
 import { apiClient } from "@/lib/api";
 import { adminKeys } from "@/lib/query-keys";
-import type { AppRoleCode, ShiftType } from "@/types/admin";
+import type { AppRoleCode, CurrentUser, ShiftType } from "@/types/admin";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -25,7 +25,6 @@ const ROLE_OPTIONS: Array<{ code: AppRoleCode; label: string; desc: string }> = 
   { code: "NURSE", label: "Nurse", desc: "Hospital or clinic nursing staff" },
   { code: "DOCTOR", label: "Doctor", desc: "Physician or medical practitioner" },
   { code: "HOSPITAL_STAFF", label: "Hospital Staff", desc: "Healthcare support staff" },
-  { code: "SECURITY_GUARD", label: "Security Guard", desc: "Night watchman or security" },
   { code: "NIGHT_SHIFT_WORKER", label: "Night-Shift Worker", desc: "Late-hour shift commuter" },
   { code: "STUDENT", label: "Student", desc: "College or coaching commute" },
   { code: "GENERAL_COMMUTER", label: "General Commuter", desc: "Everyday night travel" },
@@ -36,16 +35,25 @@ const ROLE_OPTIONS: Array<{ code: AppRoleCode; label: string; desc: string }> = 
 const SHIFT_OPTIONS: ShiftType[] = ["DAY", "EVENING", "NIGHT", "ROTATIONAL"];
 
 export default function OnboardingPage() {
+  const { data: user } = useCurrentUser();
+  return <OnboardingForm key={user?.id ?? "loading"} user={user} />;
+}
+
+function OnboardingForm({ user }: { user?: CurrentUser }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data: user } = useCurrentUser();
 
-  const [name, setName] = React.useState("");
-  const [selectedRoles, setSelectedRoles] = React.useState<AppRoleCode[]>([
-    "GENERAL_COMMUTER",
-  ]);
-  const [activeRole, setActiveRole] =
-    React.useState<AppRoleCode>("GENERAL_COMMUTER");
+  const [name, setName] = React.useState(user?.name ?? "");
+  const [selectedRoles, setSelectedRoles] = React.useState<AppRoleCode[]>(() =>
+    user?.roles && user.roles.length > 0
+      ? user.roles.filter((r) => r !== "ADMIN")
+      : ["GENERAL_COMMUTER"],
+  );
+  const [activeRole, setActiveRole] = React.useState<AppRoleCode>(() =>
+    user?.activeRoleCode && user.activeRoleCode !== "ADMIN"
+      ? user.activeRoleCode
+      : "GENERAL_COMMUTER",
+  );
   const [workplaceName, setWorkplaceName] = React.useState("");
   const [workLocation, setWorkLocation] = React.useState("");
   const [shiftType, setShiftType] = React.useState<ShiftType>("NIGHT");
@@ -53,33 +61,24 @@ export default function OnboardingPage() {
   const [driverCategory, setDriverCategory] = React.useState("");
   const [vehicleType, setVehicleType] = React.useState("");
   const [institution, setInstitution] = React.useState("");
-  const [preferWellLit, setPreferWellLit] = React.useState(true);
-  const [preferPublicRoads, setPreferPublicRoads] = React.useState(true);
-  const [womenFocusedSafety, setWomenFocusedSafety] = React.useState(false);
+  const [preferWellLit, setPreferWellLit] = React.useState(
+    user?.routePreferences?.preferWellLit !== false,
+  );
+  const [preferPublicRoads, setPreferPublicRoads] = React.useState(
+    user?.routePreferences?.preferPublicRoads !== false,
+  );
+  const [womenFocusedSafety, setWomenFocusedSafety] = React.useState(
+    user?.routePreferences?.womenFocusedSafety === true,
+  );
   const [termsConsent, setTermsConsent] = React.useState(true);
-  const [patternConsent, setPatternConsent] = React.useState(false);
-  const [saving, setSaving] = React.useState(false);
-  const [message, setMessage] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    if (!user) return;
-    if (user.name) setName(user.name);
-    if (user.roles && user.roles.length > 0) {
-      setSelectedRoles(user.roles.filter((r) => r !== "ADMIN"));
-    }
-    if (user.activeRoleCode && user.activeRoleCode !== "ADMIN") {
-      setActiveRole(user.activeRoleCode);
-    }
-    if (user.routePreferences) {
-      setPreferWellLit(user.routePreferences.preferWellLit !== false);
-      setPreferPublicRoads(user.routePreferences.preferPublicRoads !== false);
-      setWomenFocusedSafety(user.routePreferences.womenFocusedSafety === true);
-    }
-    const pConsent = user.consents?.find(
+  const [patternConsent, setPatternConsent] = React.useState(() => {
+    const pConsent = user?.consents?.find(
       (c) => c.consentType === "PATTERN_ANALYSIS",
     );
-    if (pConsent) setPatternConsent(pConsent.granted);
-  }, [user]);
+    return pConsent ? pConsent.granted : false;
+  });
+  const [saving, setSaving] = React.useState(false);
+  const [message, setMessage] = React.useState<string | null>(null);
 
   const toggleRole = (code: AppRoleCode) => {
     setSelectedRoles((prev) => {
@@ -110,7 +109,7 @@ export default function OnboardingPage() {
     try {
       const occupationProfiles = selectedRoles.map((roleCode) => ({
         roleCode,
-        ...(hasHealthcare || selectedRoles.includes("SECURITY_GUARD")
+        ...(hasHealthcare
           ? { workplaceName, workLocation, shiftType }
           : {}),
         ...(hasDelivery ? { deliveryPlatform } : {}),
@@ -234,7 +233,6 @@ export default function OnboardingPage() {
         </Card>
 
         {(hasHealthcare ||
-          selectedRoles.includes("SECURITY_GUARD") ||
           hasDelivery ||
           hasDriver ||
           hasStudent) && (
@@ -247,7 +245,7 @@ export default function OnboardingPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
-              {(hasHealthcare || selectedRoles.includes("SECURITY_GUARD")) && (
+              {hasHealthcare && (
                 <>
                   <div className="space-y-1.5">
                     <label className="text-sm font-medium">

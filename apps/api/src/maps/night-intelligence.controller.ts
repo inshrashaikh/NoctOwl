@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -17,7 +18,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { CommunityReport, ReportModerationStatus, Role } from '@prisma/client';
+import { CommunityReport, CollectiveTimeWindow, ReportModerationStatus, Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import {
   AuthenticatedUser,
@@ -27,6 +28,8 @@ import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { CollectiveRouteService } from '../routing/collective-route.service';
+import { resolveBoundingBox } from './spatial-grid.util';
 import {
   CommunityReportsService,
   CreateReportResult,
@@ -57,6 +60,7 @@ export class NightIntelligenceController {
     private readonly intelligenceService: NightIntelligenceService,
     private readonly osmService: OsmIntelligenceService,
     private readonly reportsService: CommunityReportsService,
+    @Optional() private readonly collectiveRouteService?: CollectiveRouteService,
   ) {}
 
   @Get('layers')
@@ -93,6 +97,36 @@ export class NightIntelligenceController {
   @ApiResponse({ status: 200, description: 'Search results returned' })
   searchPlaces(@Query() query: SearchMapDto): Promise<MapSearchResultItem[]> {
     return this.osmService.searchPlaces(query.q, query.lat, query.lon);
+  }
+
+  @Get('collective-routes')
+  @RequirePermissions('navigation:use')
+  @ApiOperation({
+    summary:
+      'Get privacy-preserving Collective Route Intelligence aggregated by road segment and time window (k >= 5)',
+  })
+  getCollectiveRouteMemory(
+    @Query('lat') lat?: string,
+    @Query('lon') lon?: string,
+    @Query('radiusMeters') radiusMeters?: string,
+    @Query('timeWindow') timeWindow?: CollectiveTimeWindow,
+  ) {
+    if (!this.collectiveRouteService) {
+      return {
+        available: false,
+        segments: [],
+        insufficientEvidenceMessage: 'Collective route service unavailable.',
+      };
+    }
+    const bbox = resolveBoundingBox({
+      lat: lat !== undefined ? Number(lat) : undefined,
+      lon: lon !== undefined ? Number(lon) : undefined,
+      radiusMeters: radiusMeters !== undefined ? Number(radiusMeters) : undefined,
+    });
+    return this.collectiveRouteService.listCorridorMemory({
+      ...bbox,
+      timeWindow,
+    });
   }
 
   @Get('insights')
