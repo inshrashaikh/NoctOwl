@@ -4,13 +4,17 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AppRoleCode,
   getProfile,
@@ -19,6 +23,7 @@ import {
   updateOnboarding,
 } from '../api/users';
 import { useAuthStore } from '../store/authStore';
+import { LIGHT_UI_THEME } from '../theme/noctowlTheme';
 import type { RootStackParamList } from '../../App';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Onboarding'>;
@@ -46,6 +51,7 @@ const GENDERS = [
 ];
 
 export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const setProfileMeta = useAuthStore((s) => s.setProfileMeta);
   const [step, setStep] = useState<number>(1);
   const [name, setName] = useState<string>('');
@@ -243,7 +249,18 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(36, insets.bottom + 18) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
       <Text style={styles.header}>Safety Profile &amp; Roles</Text>
       <Text style={styles.subHeader}>
         Select one or more roles. Common night navigation is available to all
@@ -476,31 +493,37 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
           </View>
 
           <Text style={styles.label}>Route Preferences</Text>
-          <Pressable
-            style={styles.toggleRow}
-            onPress={() => setPreferWellLit((v) => !v)}
-          >
+          <View style={styles.switchRow}>
+            <Text style={styles.toggleText}>Prefer well-lit public roads</Text>
+            <Switch
+              value={preferWellLit}
+              onValueChange={setPreferWellLit}
+              trackColor={{ false: '#CBD5E1', true: LIGHT_UI_THEME.accentPrimary }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+          <View style={styles.switchRow}>
             <Text style={styles.toggleText}>
-              {preferWellLit ? '☑' : '☐'} Prefer well-lit public roads
+              Avoid isolated alleys &amp; shortcuts
             </Text>
-          </Pressable>
-          <Pressable
-            style={styles.toggleRow}
-            onPress={() => setPreferPublicRoads((v) => !v)}
-          >
+            <Switch
+              value={preferPublicRoads}
+              onValueChange={setPreferPublicRoads}
+              trackColor={{ false: '#CBD5E1', true: LIGHT_UI_THEME.accentPrimary }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+          <View style={styles.switchRow}>
             <Text style={styles.toggleText}>
-              {preferPublicRoads ? '☑' : '☐'} Avoid isolated alleys &amp; shortcuts
+              Women-focused visibility routing (optional)
             </Text>
-          </Pressable>
-          <Pressable
-            style={styles.toggleRow}
-            onPress={() => setWomenFocusedSafety((v) => !v)}
-          >
-            <Text style={styles.toggleText}>
-              {womenFocusedSafety ? '☑' : '☐'} Women-focused visibility routing
-              (optional)
-            </Text>
-          </Pressable>
+            <Switch
+              value={womenFocusedSafety}
+              onValueChange={setWomenFocusedSafety}
+              trackColor={{ false: '#CBD5E1', true: LIGHT_UI_THEME.accentPrimary }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
 
           <Text style={styles.label}>Home Location (optional)</Text>
           <Pressable
@@ -509,7 +532,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
             disabled={loadingLocation}
           >
             {loadingLocation ? (
-              <ActivityIndicator color="#0F172A" />
+              <ActivityIndicator color="#FFFFFF" />
             ) : (
               <Text style={styles.gpsBtnText}>Use Current GPS Location</Text>
             )}
@@ -520,7 +543,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
               value={homeLat}
               onChangeText={setHomeLat}
               placeholder="Lat (e.g. 19.8762)"
-              placeholderTextColor="#64748B"
+              placeholderTextColor={LIGHT_UI_THEME.textMuted}
               keyboardType="numeric"
             />
             <TextInput
@@ -528,30 +551,34 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
               value={homeLon}
               onChangeText={setHomeLon}
               placeholder="Lon (e.g. 75.3433)"
-              placeholderTextColor="#64748B"
+              placeholderTextColor={LIGHT_UI_THEME.textMuted}
               keyboardType="numeric"
             />
           </View>
 
           <Text style={styles.label}>Consents</Text>
-          <Pressable
-            style={styles.toggleRow}
-            onPress={() => setTermsConsent((v) => !v)}
-          >
+          <View style={styles.switchRow}>
             <Text style={styles.toggleText}>
-              {termsConsent ? '☑' : '☐'} Consent to terms &amp; GPS safety routing
-              (required)
+              Consent to terms &amp; GPS safety routing (required)
             </Text>
-          </Pressable>
-          <Pressable
-            style={styles.toggleRow}
-            onPress={() => setPatternConsent((v) => !v)}
-          >
+            <Switch
+              value={termsConsent}
+              onValueChange={setTermsConsent}
+              trackColor={{ false: '#CBD5E1', true: LIGHT_UI_THEME.accentPrimary }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+          <View style={styles.switchRow}>
             <Text style={styles.toggleText}>
-              {patternConsent ? '☑' : '☐'} Allow descriptive trip pattern
-              insights (optional)
+              Allow descriptive trip pattern insights (optional)
             </Text>
-          </Pressable>
+            <Switch
+              value={patternConsent}
+              onValueChange={setPatternConsent}
+              trackColor={{ false: '#CBD5E1', true: LIGHT_UI_THEME.accentPrimary }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
 
           <View style={styles.navRow}>
             <Pressable style={styles.backBtn} onPress={() => setStep(2)}>
@@ -563,7 +590,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
               disabled={submitting}
             >
               {submitting ? (
-                <ActivityIndicator color="#0F172A" />
+                <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.primaryBtnText}>Complete Setup</Text>
               )}
@@ -572,92 +599,152 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
         </View>
       )}
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0F172A' },
-  content: { padding: 20, paddingBottom: 40 },
-  header: { fontSize: 24, fontWeight: '700', color: '#F8FAFC', marginBottom: 6 },
-  subHeader: { fontSize: 13, color: '#94A3B8', marginBottom: 18 },
+  container: { flex: 1, backgroundColor: LIGHT_UI_THEME.bgCanvas },
+  content: { padding: 18 },
+  header: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: LIGHT_UI_THEME.textPrimary,
+    marginBottom: 6,
+  },
+  subHeader: {
+    fontSize: 13,
+    color: LIGHT_UI_THEME.textSecondary,
+    lineHeight: 18,
+    marginBottom: 16,
+  },
   progressRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 20,
+    marginBottom: 18,
   },
   progressDot: {
     width: 12,
     height: 12,
     borderRadius: 6,
-    backgroundColor: '#334155',
+    backgroundColor: LIGHT_UI_THEME.borderStrong,
   },
-  progressLine: { width: 36, height: 2, backgroundColor: '#334155' },
-  progressActive: { backgroundColor: '#38BDF8' },
+  progressLine: {
+    width: 36,
+    height: 2,
+    backgroundColor: LIGHT_UI_THEME.borderStrong,
+  },
+  progressActive: { backgroundColor: LIGHT_UI_THEME.accentPrimary },
   card: {
-    backgroundColor: '#1E293B',
-    borderRadius: 14,
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: LIGHT_UI_THEME.borderSubtle,
     gap: 12,
   },
-  stepTitle: { fontSize: 17, fontWeight: '700', color: '#F8FAFC' },
-  label: { fontSize: 13, fontWeight: '600', color: '#CBD5E1', marginTop: 4 },
-  helperText: { fontSize: 13, color: '#94A3B8' },
+  stepTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: LIGHT_UI_THEME.textPrimary,
+  },
+  label: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: LIGHT_UI_THEME.textPrimary,
+    marginTop: 4,
+  },
+  helperText: { fontSize: 13, color: LIGHT_UI_THEME.textSecondary },
   input: {
-    backgroundColor: '#0F172A',
-    borderRadius: 8,
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#334155',
-    color: '#F8FAFC',
+    borderColor: LIGHT_UI_THEME.borderStrong,
+    color: LIGHT_UI_THEME.textPrimary,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 11,
+    minHeight: 46,
     fontSize: 14,
   },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#475569',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    backgroundColor: '#0F172A',
+    borderColor: LIGHT_UI_THEME.borderStrong,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 38,
+    justifyContent: 'center',
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
   },
   chipSelected: {
-    borderColor: '#38BDF8',
-    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+    borderColor: LIGHT_UI_THEME.accentPrimary,
+    backgroundColor: '#EFF6FF',
   },
-  chipText: { color: '#CBD5E1', fontSize: 12, fontWeight: '600' },
-  chipTextSelected: { color: '#38BDF8' },
+  chipText: {
+    color: LIGHT_UI_THEME.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  chipTextSelected: { color: LIGHT_UI_THEME.accentPrimary, fontWeight: '700' },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: LIGHT_UI_THEME.borderSubtle,
+  },
   toggleRow: { paddingVertical: 6 },
-  toggleText: { color: '#E2E8F0', fontSize: 13 },
+  toggleText: {
+    flex: 1,
+    color: LIGHT_UI_THEME.textPrimary,
+    fontSize: 13,
+    fontWeight: '500',
+  },
   gpsBtn: {
-    backgroundColor: '#38BDF8',
-    borderRadius: 8,
-    paddingVertical: 10,
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+    borderWidth: 1,
+    borderRadius: 10,
+    minHeight: 44,
+    justifyContent: 'center',
     alignItems: 'center',
   },
-  gpsBtnText: { color: '#0F172A', fontWeight: '700', fontSize: 13 },
+  gpsBtnText: {
+    color: LIGHT_UI_THEME.accentPrimary,
+    fontWeight: '700',
+    fontSize: 13,
+  },
   coordRow: { flexDirection: 'row', gap: 10 },
   coordInput: { flex: 1 },
-  navRow: { flexDirection: 'row', gap: 10, marginTop: 8 },
-  backBtn: {
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#475569',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    justifyContent: 'center',
+  navRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 8,
   },
-  backBtnText: { color: '#E2E8F0', fontWeight: '600' },
+  backBtn: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: LIGHT_UI_THEME.borderStrong,
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    paddingHorizontal: 18,
+    minHeight: 46,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  backBtnText: { color: LIGHT_UI_THEME.textPrimary, fontWeight: '600' },
   primaryBtn: {
-    backgroundColor: '#38BDF8',
-    borderRadius: 8,
-    paddingVertical: 12,
+    backgroundColor: LIGHT_UI_THEME.accentPrimary,
+    borderRadius: 12,
+    minHeight: 46,
+    paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  flexBtn: { flex: 1 },
-  primaryBtnText: { color: '#0F172A', fontWeight: '700', fontSize: 14 },
+  flexBtn: { flex: 1, minWidth: 140 },
+  primaryBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
 });

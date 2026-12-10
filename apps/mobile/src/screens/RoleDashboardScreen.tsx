@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppRoleCode, getProfile, switchActiveRole } from '../api/users';
 import { DriverGuardianDashboard } from '../components/roles/DriverGuardianDashboard';
 import { HospitalGuardianDashboard } from '../components/roles/HospitalGuardianDashboard';
@@ -32,6 +33,7 @@ export function RoleDashboardScreen({
   route,
   navigation,
 }: Props): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const roles = useAuthStore((s) => s.roles);
   const permissions = useAuthStore((s) => s.permissions);
   const activeRoleCode = useAuthStore((s) => s.activeRoleCode);
@@ -136,7 +138,10 @@ export function RoleDashboardScreen({
   return (
     <View style={styles.screen}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(36, insets.bottom + 18) },
+        ]}
         keyboardShouldPersistTaps="handled"
       >
         {/* Role Identity Header */}
@@ -301,18 +306,20 @@ const styles = StyleSheet.create({
   },
   commonRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   commonBtn: {
-    flex: 1,
-    minHeight: 48,
+    flexGrow: 1,
+    minWidth: '30%',
+    minHeight: 46,
     borderRadius: 10,
     backgroundColor: NOCTOWL_THEME.bgSurface,
     borderWidth: 1,
     borderColor: NOCTOWL_THEME.borderSubtle,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 6,
+    paddingHorizontal: 10,
   },
   commonBtnText: {
     color: NOCTOWL_THEME.textPrimary,

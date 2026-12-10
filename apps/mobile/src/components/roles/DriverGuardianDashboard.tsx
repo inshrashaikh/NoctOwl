@@ -755,7 +755,7 @@ const styles = StyleSheet.create({
     borderColor: NOCTOWL_THEME.amber,
   },
   chipText: { color: NOCTOWL_THEME.textSecondary, fontSize: 12, fontWeight: '600' },
-  chipTextActive: { color: '#FCD34D' },
+  chipTextActive: { color: '#B45309', fontWeight: '700' },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',

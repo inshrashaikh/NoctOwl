@@ -16,26 +16,26 @@ const TONE_MAP: Record<
 > = {
   sky: {
     bg: NOCTOWL_THEME.skyTint,
-    border: 'rgba(56, 189, 248, 0.45)',
-    text: '#7DD3FC',
+    border: '#BFDBFE',
+    text: '#1D4ED8',
   },
   emerald: {
     bg: NOCTOWL_THEME.emeraldTint,
-    border: 'rgba(16, 185, 129, 0.45)',
-    text: '#6EE7B7',
+    border: '#A7F3D0',
+    text: '#047857',
   },
   amber: {
     bg: NOCTOWL_THEME.amberTint,
-    border: 'rgba(245, 158, 11, 0.45)',
-    text: '#FCD34D',
+    border: '#FDE68A',
+    text: '#B45309',
   },
   crimson: {
     bg: NOCTOWL_THEME.crimsonTint,
-    border: 'rgba(239, 68, 68, 0.45)',
-    text: '#FCA5A5',
+    border: '#FECACA',
+    text: '#B91C1C',
   },
   neutral: {
-    bg: 'rgba(148, 163, 184, 0.12)',
+    bg: NOCTOWL_THEME.bgCardElevated,
     border: NOCTOWL_THEME.borderSubtle,
     text: NOCTOWL_THEME.textSecondary,
   },
@@ -239,8 +239,11 @@ export function RoleActionButton({
             ? NOCTOWL_THEME.amber
             : NOCTOWL_THEME.bgCardElevated;
   const textColor =
-    tone === 'primary' || tone === 'emerald' || tone === 'amber'
-      ? '#040814'
+    tone === 'primary' ||
+    tone === 'emerald' ||
+    tone === 'amber' ||
+    tone === 'danger'
+      ? '#FFFFFF'
       : NOCTOWL_THEME.textPrimary;
 
   return (

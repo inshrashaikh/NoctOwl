@@ -847,7 +847,12 @@ export function SafetyBotScreen({
                   },
                 ]}
               />
-              <Text style={styles.bubbleRoleText}>
+              <Text
+                style={[
+                  styles.bubbleRoleText,
+                  isUser && { color: '#DBEAFE' },
+                ]}
+              >
                 {isUser ? 'YOU' : isSystem ? 'ACTION' : 'NOCTOWL AI'}
               </Text>
             </View>
@@ -1524,7 +1529,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: BOT_THEME.borderCyan,
-    backgroundColor: 'rgba(14, 116, 144, 0.24)',
+    backgroundColor: '#ECFEFF',
     paddingHorizontal: 12,
     paddingVertical: 8,
     flexDirection: 'row',
@@ -1532,7 +1537,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   speakingText: {
-    color: '#E0F2FE',
+    color: '#0E7490',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1543,7 +1548,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   stopSpeakBtnText: {
-    color: BOT_THEME.bgDeep,
+    color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '900',
   },
@@ -1551,7 +1556,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 12,
     marginTop: 6,
     borderRadius: 12,
-    backgroundColor: 'rgba(127, 29, 29, 0.86)',
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
     borderColor: BOT_THEME.borderDanger,
     paddingHorizontal: 12,
@@ -1559,7 +1564,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   errorText: {
-    color: '#FEE2E2',
+    color: '#991B1B',
     fontSize: 12,
     lineHeight: 17,
   },
@@ -1575,7 +1580,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   downloadPackBtnText: {
-    color: BOT_THEME.bgDeep,
+    color: '#FFFFFF',
     fontWeight: '800',
     fontSize: 11,
   },
@@ -1587,7 +1592,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   dismissBtnText: {
-    color: '#FEE2E2',
+    color: '#B91C1C',
     fontWeight: '700',
     fontSize: 11,
   },
@@ -1664,33 +1669,33 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 5,
   },
   alertBubble: {
-    backgroundColor: 'rgba(69, 10, 26, 0.78)',
+    backgroundColor: '#FEF2F2',
     borderColor: BOT_THEME.borderDanger,
     borderLeftWidth: 3,
     borderLeftColor: BOT_THEME.crimson,
     borderBottomLeftRadius: 5,
   },
   systemBubble: {
-    backgroundColor: '#0F193B',
+    backgroundColor: '#EFF6FF',
     borderColor: BOT_THEME.borderViolet,
     borderLeftWidth: 3,
     borderLeftColor: BOT_THEME.indigo,
     borderBottomLeftRadius: 5,
   },
   userBubble: {
-    backgroundColor: '#13316B',
-    borderColor: BOT_THEME.borderCyan,
+    backgroundColor: '#2563EB',
+    borderColor: '#1D4ED8',
     borderBottomRightRadius: 5,
   },
   simulationBubble: {
-    backgroundColor: '#1C150C',
+    backgroundColor: '#FFFBEB',
     borderColor: BOT_THEME.borderAmber,
     borderLeftWidth: 3,
     borderLeftColor: BOT_THEME.amber,
     borderBottomLeftRadius: 5,
   },
   simBanner: {
-    backgroundColor: 'rgba(245, 158, 11, 0.2)',
+    backgroundColor: '#FEF3C7',
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -1698,7 +1703,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   simBannerText: {
-    color: '#FCD34D',
+    color: '#92400E',
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.7,
@@ -1736,16 +1741,16 @@ const styles = StyleSheet.create({
   },
   intentChipUrgent: {
     borderColor: BOT_THEME.borderDanger,
-    backgroundColor: 'rgba(239, 68, 68, 0.22)',
+    backgroundColor: '#FEE2E2',
   },
   intentChipText: {
-    color: '#A5B4FC',
+    color: '#4338CA',
     fontSize: 8.5,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
   intentChipTextUrgent: {
-    color: '#FCA5A5',
+    color: '#B91C1C',
   },
   botText: {
     color: BOT_THEME.textPrimary,
@@ -1798,7 +1803,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   inlineButtonTextDark: {
-    color: BOT_THEME.bgDeep,
+    color: '#FFFFFF',
   },
   inlineButtonTextLight: {
     color: BOT_THEME.textPrimary,
@@ -1814,7 +1819,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   typingText: {
-    color: '#A5B4FC',
+    color: '#4338CA',
     fontSize: 12,
     fontStyle: 'italic',
     fontWeight: '600',
@@ -1839,7 +1844,7 @@ const styles = StyleSheet.create({
   quickActionsContainer: {
     borderTopWidth: 1,
     borderTopColor: BOT_THEME.borderSubtle,
-    backgroundColor: '#060C1D',
+    backgroundColor: BOT_THEME.bgSurface,
     paddingVertical: 7,
   },
   quickActionsScroll: {
@@ -1900,15 +1905,15 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#0B1D3D',
+    backgroundColor: '#ECFEFF',
     borderWidth: 1.5,
     borderColor: BOT_THEME.cyan,
     alignItems: 'center',
     justifyContent: 'center',
   },
   micOrbBtnActive: {
-    backgroundColor: '#991B1B',
-    borderColor: '#FCA5A5',
+    backgroundColor: '#DC2626',
+    borderColor: '#FECACA',
   },
   micGlyphWrap: {
     alignItems: 'center',
@@ -1960,7 +1965,7 @@ const styles = StyleSheet.create({
     borderColor: BOT_THEME.borderSubtle,
   },
   sendButtonText: {
-    color: BOT_THEME.bgDeep,
+    color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '900',
     letterSpacing: 0.3,

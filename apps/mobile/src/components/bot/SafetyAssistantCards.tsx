@@ -113,7 +113,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#071B2E',
+    backgroundColor: '#ECFEFF',
     borderTopWidth: 1,
     borderTopColor: BOT_THEME.borderCyan,
     paddingHorizontal: 14,
@@ -161,7 +161,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(239, 68, 68, 0.14)',
   },
   waveCancelText: {
-    color: '#FCA5A5',
+    color: '#DC2626',
     fontSize: 12,
     fontWeight: '800',
   },

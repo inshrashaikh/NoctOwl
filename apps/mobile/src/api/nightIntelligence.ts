@@ -1,5 +1,9 @@
 import { apiClient } from './client';
-import { getMarkerColor, NightLayerKey } from '../utils/nightMapStyle';
+import {
+  getMarkerColor,
+  getMarkerIconKey,
+  NightLayerKey,
+} from '../utils/nightMapStyle';
 
 export type TimePresetFilter =
   | 'LIVE'
@@ -113,6 +117,8 @@ export interface IntelligenceMarkerDto {
   isAssistancePartner: boolean;
   confidence: number | null;
   coverageNote: string;
+  address?: string | null;
+  phone?: string | null;
   description?: string;
   severity?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   moderationStatus?: string;
@@ -155,6 +161,31 @@ export interface LightingSegmentDto {
   verificationStatus: string;
   coordinatePrecision: string;
   lastUpdatedAt: string;
+}
+
+export type SafetyZoneLevelDto =
+  | 'HIGH_RISK'
+  | 'MODERATE_RISK'
+  | 'POSITIVE_INDICATOR'
+  | 'UNKNOWN_DATA';
+
+export interface SafetyZoneFeatureDto {
+  id: string;
+  name: string;
+  zoneLevel: SafetyZoneLevelDto;
+  lat: number;
+  lon: number;
+  radiusMeters: number;
+  severity: 'CRITICAL' | 'HIGH' | 'MODERATE' | 'LOW' | 'UNKNOWN';
+  source: string;
+  verificationStatus: 'VERIFIED' | 'UNVERIFIED' | 'PARTIAL' | 'DISPUTED';
+  dataState: string;
+  coordinatePrecision: string;
+  lastUpdatedAt: string;
+  explanation: string;
+  lightingStatus?: 'good' | 'poor' | 'none' | 'unknown';
+  accidentCount?: number;
+  supportingCount?: number;
 }
 
 export interface ProvenanceSummaryDto {
@@ -222,6 +253,7 @@ export interface NightIntelligenceResponseDto {
       municipalStreetlightGpsAvailable: false;
       source: string;
     };
+    safetyZones?: SafetyZoneFeatureDto[];
   };
   markers: IntelligenceMarkerDto[];
   provenance: ProvenanceSummaryDto[];
@@ -245,6 +277,8 @@ export interface SafeHavenItemDto {
   lastUpdatedAt: string;
   confidence: number;
   coordinatePrecision: string;
+  address?: string | null;
+  phone?: string | null;
 }
 
 export interface SafeHavensResponseDto {
@@ -413,8 +447,17 @@ export function markersToGeoJson(
         category: m.category,
         layerType: m.layerType,
         color: getMarkerColor(m.category, m.layerType),
+        icon: getMarkerIconKey(m.category, m.layerType),
         verificationStatus: m.verificationStatus,
         isAssistancePartner: m.isAssistancePartner,
+        isBlackSpot:
+          m.category === 'ACCIDENT_BLACK_SPOT' || m.category === 'ROAD_HAZARD',
+        priority:
+          m.category === 'HOSPITAL' ||
+          m.category === 'POLICE_STATION' ||
+          m.category === 'ACCIDENT_BLACK_SPOT'
+            ? 1
+            : 2,
       },
       geometry: {
         type: 'Point',
@@ -482,6 +525,57 @@ export function lightingSegmentsToGeoJson(
           coordinates: s.coordinates,
         },
       })),
+  };
+}
+
+export function safetyZonesToGeoJson(
+  zones: SafetyZoneFeatureDto[],
+): GeoJSON.FeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: zones.map((z) => ({
+      type: 'Feature',
+      id: z.id,
+      properties: {
+        id: z.id,
+        name: z.name,
+        zoneLevel: z.zoneLevel,
+        radiusMeters: z.radiusMeters,
+        severity: z.severity,
+        verificationStatus: z.verificationStatus,
+        color:
+          z.zoneLevel === 'HIGH_RISK'
+            ? '#DC2626'
+            : z.zoneLevel === 'MODERATE_RISK'
+              ? '#D97706'
+              : z.zoneLevel === 'POSITIVE_INDICATOR'
+                ? '#059669'
+                : '#64748B',
+        fillOpacity:
+          z.zoneLevel === 'HIGH_RISK'
+            ? 0.2
+            : z.zoneLevel === 'MODERATE_RISK'
+              ? 0.16
+              : z.zoneLevel === 'POSITIVE_INDICATOR'
+                ? 0.14
+                : 0.1,
+        strokeOpacity:
+          z.zoneLevel === 'HIGH_RISK'
+            ? 0.72
+            : z.zoneLevel === 'MODERATE_RISK'
+              ? 0.65
+              : z.zoneLevel === 'POSITIVE_INDICATOR'
+                ? 0.62
+                : 0.45,
+        radiusScale: Number(
+          Math.max(0.65, Math.min(1.8, z.radiusMeters / 260)).toFixed(2),
+        ),
+      },
+      geometry: {
+        type: 'Point',
+        coordinates: [z.lon, z.lat],
+      },
+    })),
   };
 }
 

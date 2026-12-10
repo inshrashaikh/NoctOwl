@@ -10,6 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   FacilityCategoryCode,
   SafeHavenItemDto,
@@ -58,6 +59,7 @@ export function SafeHavenDiscoverySheet({
   onNavigateSafeRoute,
   onClose,
 }: Props): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const [selectedTab, setSelectedTab] = useState<string>('ALL');
   const [openNowOnly, setOpenNowOnly] = useState<boolean>(false);
 
@@ -97,9 +99,14 @@ export function SafeHavenDiscoverySheet({
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+        <View
+          style={[
+            styles.sheet,
+            { paddingBottom: Math.max(20, insets.bottom + 12) },
+          ]}
+        >
           <View style={styles.header}>
-            <View>
+            <View style={{ flex: 1, marginRight: 10 }}>
               <Text style={styles.title}>Safe Haven Discovery</Text>
               <Text style={styles.subtitle}>
                 Verified nearby assistance & staffed facilities
@@ -291,15 +298,15 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   disclaimerBox: {
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    backgroundColor: '#FFFBEB',
     borderRadius: 10,
     padding: 10,
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.3)',
+    borderColor: '#FDE68A',
     marginBottom: 10,
   },
   disclaimerText: {
-    color: '#FDE68A',
+    color: '#92400E',
     fontSize: 11,
     lineHeight: 15,
   },

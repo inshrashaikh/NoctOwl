@@ -8,6 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   CollectiveCorridorMemoryResponse,
   NightIntelligenceInsightsDto,
@@ -42,6 +43,7 @@ export function NightInsightsSheet({
   onFocusLocation,
   onClose,
 }: Props): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const maxHourTrips = Math.max(
     1,
     ...(insights?.activityByHour.map((b) => b.aggregatedTrips ?? 0) ?? [1]),
@@ -59,9 +61,14 @@ export function NightInsightsSheet({
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+        <View
+          style={[
+            styles.sheet,
+            { paddingBottom: Math.max(20, insets.bottom + 12) },
+          ]}
+        >
           <View style={styles.header}>
-            <View>
+            <View style={{ flex: 1, marginRight: 10 }}>
               <Text style={styles.title}>Night Map Insights</Text>
               <Text style={styles.subtitle}>
                 Linked to active map filters • Aggregated k&gt;=5
@@ -192,7 +199,7 @@ export function NightInsightsSheet({
                                 ? NIGHT_THEME.accentCyan
                                 : bucket.suppressedForPrivacy
                                   ? 'rgba(245, 158, 11, 0.45)'
-                                  : '#1E293B',
+                                  : '#CBD5E1',
                             },
                           ]}
                         />
@@ -489,7 +496,7 @@ const styles = StyleSheet.create({
   },
   progressTrack: {
     height: 6,
-    backgroundColor: '#1E293B',
+    backgroundColor: '#E2E8F0',
     borderRadius: 3,
     overflow: 'hidden',
   },
@@ -535,7 +542,7 @@ const styles = StyleSheet.create({
     borderBottomColor: 'rgba(148, 163, 184, 0.1)',
   },
   gapTitle: {
-    color: '#FBBF24',
+    color: '#B45309',
     fontSize: 12,
     fontWeight: '700',
   },

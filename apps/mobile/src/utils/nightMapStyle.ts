@@ -1,4 +1,5 @@
 import type { StyleSpecification } from '@maplibre/maplibre-react-native';
+import type { MapThemeMode } from '../components/nightMap/nightMapTheme';
 
 export type NightLayerKey =
   | 'NIGHT_ACTIVITY_HEATMAP'
@@ -9,6 +10,17 @@ export type NightLayerKey =
   | 'ROAD_HAZARD_MARKERS'
   | 'PUBLIC_TRANSPORT_POINTS'
   | 'COMMUNITY_REPORTS';
+
+export type MapIconKey =
+  | 'user-arrow'
+  | 'poi-hospital'
+  | 'poi-police'
+  | 'poi-pharmacy'
+  | 'poi-fuel'
+  | 'poi-transit'
+  | 'poi-hazard'
+  | 'poi-report'
+  | 'poi-haven';
 
 export interface LayerLegendMeta {
   key: NightLayerKey;
@@ -25,7 +37,7 @@ export const NIGHT_LAYER_META: Record<NightLayerKey, LayerLegendMeta> = {
     key: 'NIGHT_ACTIVITY_HEATMAP',
     label: 'Night Activity Heatmap',
     shortLabel: 'Activity',
-    color: '#06B6D4',
+    color: '#0891B2',
     borderColor: '#22D3EE',
     glyph: 'ACT',
     description: 'Aggregated NoctOwl trip telemetry (k >= 5 distinct users/cell).',
@@ -43,8 +55,8 @@ export const NIGHT_LAYER_META: Record<NightLayerKey, LayerLegendMeta> = {
     key: 'LIGHTING_COVERAGE',
     label: 'Lighting Coverage Map',
     shortLabel: 'Lighting',
-    color: '#FACC15',
-    borderColor: '#FEF08A',
+    color: '#EAB308',
+    borderColor: '#FDE047',
     glyph: 'LIT',
     description: 'Corridor lighting proxy (good/poor/none) + OSM street_lamp nodes.',
   },
@@ -52,25 +64,25 @@ export const NIGHT_LAYER_META: Record<NightLayerKey, LayerLegendMeta> = {
     key: 'SAFE_HAVEN_POINTS',
     label: 'Safe Haven Points',
     shortLabel: 'Safe Havens',
-    color: '#10B981',
-    borderColor: '#34D399',
+    color: '#0D9488',
+    borderColor: '#2DD4BF',
     glyph: 'SH',
-    description: 'Hospitals, police, pharmacies, fuel, 24/7 POIs & Assistance Partners.',
+    description: 'Pharmacies, fuel stations, 24/7 POIs, toilets & Assistance Partners.',
   },
   EMERGENCY_FACILITIES: {
     key: 'EMERGENCY_FACILITIES',
     label: 'Emergency Facilities',
     shortLabel: 'Emergency',
-    color: '#3B82F6',
+    color: '#2563EB',
     borderColor: '#60A5FA',
     glyph: 'ER',
-    description: 'Verified emergency medical & police facilities.',
+    description: 'OpenStreetMap hospitals, clinics & police stations.',
   },
   ROAD_HAZARD_MARKERS: {
     key: 'ROAD_HAZARD_MARKERS',
-    label: 'Road Hazard Markers',
-    shortLabel: 'Hazards',
-    color: '#EF4444',
+    label: 'Black Spots & Road Hazards',
+    shortLabel: 'Black Spots',
+    color: '#DC2626',
     borderColor: '#F87171',
     glyph: 'HZ',
     description: 'Historical black spots & tagged road construction/hazards.',
@@ -79,7 +91,7 @@ export const NIGHT_LAYER_META: Record<NightLayerKey, LayerLegendMeta> = {
     key: 'PUBLIC_TRANSPORT_POINTS',
     label: 'Public Transport Points',
     shortLabel: 'Transit',
-    color: '#8B5CF6',
+    color: '#7C3AED',
     borderColor: '#A78BFA',
     glyph: 'TR',
     description: 'Bus stops, platforms & railway stations from OpenStreetMap.',
@@ -88,12 +100,23 @@ export const NIGHT_LAYER_META: Record<NightLayerKey, LayerLegendMeta> = {
     key: 'COMMUNITY_REPORTS',
     label: 'Community-Reported Concerns',
     shortLabel: 'Reports',
-    color: '#F59E0B',
-    borderColor: '#FCD34D',
+    color: '#EA580C',
+    borderColor: '#FB923C',
     glyph: 'RPT',
     description: 'User-submitted concerns (clearly tagged verified vs unverified).',
   },
 };
+
+export const LIGHT_MAP_STYLE_PRIMARY =
+  process.env.EXPO_PUBLIC_MAP_STYLE_URL ||
+  'https://tiles.openfreemap.org/styles/liberty';
+
+export const LIGHT_MAP_STYLE_FALLBACK_URL =
+  'https://tiles.openfreemap.org/styles/positron';
+
+export const NIGHT_MAP_STYLE_VECTOR_URL =
+  process.env.EXPO_PUBLIC_NIGHT_MAP_STYLE_URL ||
+  'https://tiles.openfreemap.org/styles/dark';
 
 export const NIGHT_MAP_STYLE: StyleSpecification = {
   version: 8,
@@ -135,6 +158,36 @@ export const NIGHT_MAP_STYLE: StyleSpecification = {
   ],
 };
 
+export const LIGHT_LOCAL_FALLBACK_STYLE: StyleSpecification = {
+  version: 8,
+  name: 'NoctOwl Offline Light Canvas',
+  sources: {},
+  layers: [
+    {
+      id: 'light-background',
+      type: 'background',
+      paint: {
+        'background-color': '#EFF4FA',
+      },
+    },
+  ],
+};
+
+export const NIGHT_LOCAL_FALLBACK_STYLE: StyleSpecification = {
+  version: 8,
+  name: 'NoctOwl Offline Night Canvas',
+  sources: {},
+  layers: [
+    {
+      id: 'night-background',
+      type: 'background',
+      paint: {
+        'background-color': '#040814',
+      },
+    },
+  ],
+};
+
 export function getNightMapStyle(): string | StyleSpecification {
   const customDarkUrl = process.env.EXPO_PUBLIC_NIGHT_MAP_STYLE_URL;
   if (customDarkUrl && customDarkUrl.trim().length > 0) {
@@ -143,16 +196,57 @@ export function getNightMapStyle(): string | StyleSpecification {
   return NIGHT_MAP_STYLE;
 }
 
-export function getMarkerColor(category: string, layerType: NightLayerKey): string {
-  if (category === 'ASSISTANCE_PARTNER') return '#22D3EE';
-  if (category === 'POLICE_STATION') return '#3B82F6';
-  if (category === 'HOSPITAL' || category === 'CLINIC') return '#10B981';
-  if (category === 'PHARMACY') return '#34D399';
-  if (category === 'PETROL_PUMP' || category === 'BUSINESS_24_7') return '#14B8A6';
-  if (category === 'BUS_STOP' || category === 'RAILWAY_STATION') return '#8B5CF6';
-  if (category === 'STREETLIGHT') return '#FACC15';
-  if (category === 'ACCIDENT_BLACK_SPOT' || category === 'ROAD_HAZARD') {
-    return '#EF4444';
+/**
+ * Returns crisp vector MapLibre style for both Light and Night modes, with
+ * deterministic fallback levels on style-load failure without faking overlays.
+ */
+export function getMapStyleForTheme(
+  mode: MapThemeMode,
+  fallbackTier: 0 | 1 | 2 = 0,
+): string | StyleSpecification {
+  if (mode === 'night') {
+    if (fallbackTier === 0) return NIGHT_MAP_STYLE_VECTOR_URL;
+    if (fallbackTier === 1) return NIGHT_MAP_STYLE;
+    return NIGHT_LOCAL_FALLBACK_STYLE;
   }
-  return NIGHT_LAYER_META[layerType]?.color ?? '#F59E0B';
+
+  if (fallbackTier === 0) return LIGHT_MAP_STYLE_PRIMARY;
+  if (fallbackTier === 1) return LIGHT_MAP_STYLE_FALLBACK_URL;
+  return LIGHT_LOCAL_FALLBACK_STYLE;
+}
+
+export function getMarkerColor(
+  category: string,
+  layerType: NightLayerKey,
+): string {
+  if (category === 'ASSISTANCE_PARTNER') return '#0891B2';
+  if (category === 'POLICE_STATION') return '#2563EB';
+  if (category === 'HOSPITAL' || category === 'CLINIC') return '#059669';
+  if (category === 'PHARMACY') return '#0D9488';
+  if (category === 'PETROL_PUMP' || category === 'BUSINESS_24_7') return '#D97706';
+  if (category === 'BUS_STOP' || category === 'RAILWAY_STATION') return '#7C3AED';
+  if (category === 'PUBLIC_TOILET') return '#0284C7';
+  if (category === 'STREETLIGHT') return '#EAB308';
+  if (category === 'ACCIDENT_BLACK_SPOT' || category === 'ROAD_HAZARD') {
+    return '#DC2626';
+  }
+  return NIGHT_LAYER_META[layerType]?.color ?? '#EA580C';
+}
+
+export function getMarkerIconKey(
+  category: string,
+  layerType: NightLayerKey,
+): MapIconKey {
+  if (category === 'HOSPITAL' || category === 'CLINIC') return 'poi-hospital';
+  if (category === 'POLICE_STATION') return 'poi-police';
+  if (category === 'PHARMACY') return 'poi-pharmacy';
+  if (category === 'PETROL_PUMP') return 'poi-fuel';
+  if (category === 'BUS_STOP' || category === 'RAILWAY_STATION') {
+    return 'poi-transit';
+  }
+  if (category === 'ACCIDENT_BLACK_SPOT' || category === 'ROAD_HAZARD') {
+    return 'poi-hazard';
+  }
+  if (layerType === 'COMMUNITY_REPORTS') return 'poi-report';
+  return 'poi-haven';
 }

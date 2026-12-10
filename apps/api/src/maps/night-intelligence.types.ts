@@ -78,6 +78,31 @@ export interface LightingSegmentFeature {
   lastUpdatedAt: string;
 }
 
+export type SafetyZoneLevel =
+  | 'HIGH_RISK'
+  | 'MODERATE_RISK'
+  | 'POSITIVE_INDICATOR'
+  | 'UNKNOWN_DATA';
+
+export interface SafetyZoneFeature {
+  id: string;
+  name: string;
+  zoneLevel: SafetyZoneLevel;
+  lat: number;
+  lon: number;
+  radiusMeters: number;
+  severity: 'CRITICAL' | 'HIGH' | 'MODERATE' | 'LOW' | 'UNKNOWN';
+  source: string;
+  verificationStatus: VerificationStatus;
+  dataState: IntelligenceDataState;
+  coordinatePrecision: CoordinatePrecision;
+  lastUpdatedAt: string;
+  explanation: string;
+  lightingStatus?: 'good' | 'poor' | 'none' | 'unknown';
+  accidentCount?: number;
+  supportingCount?: number;
+}
+
 export interface IntelligenceMarker {
   id: string;
   name: string;
@@ -96,6 +121,8 @@ export interface IntelligenceMarker {
   isAssistancePartner: boolean;
   confidence: number | null;
   coverageNote: string;
+  address?: string | null;
+  phone?: string | null;
   description?: string;
   severity?: ReportSeverity;
   moderationStatus?: ReportModerationStatus;
@@ -169,6 +196,7 @@ export interface NightIntelligenceResponse {
       municipalStreetlightGpsAvailable: false;
       source: string;
     };
+    safetyZones: SafetyZoneFeature[];
   };
   markers: IntelligenceMarker[];
   provenance: ProvenanceSummary[];
@@ -192,6 +220,8 @@ export interface SafeHavenItem {
   lastUpdatedAt: string;
   confidence: number;
   coordinatePrecision: CoordinatePrecision;
+  address?: string | null;
+  phone?: string | null;
 }
 
 export interface SafeHavensResponse {

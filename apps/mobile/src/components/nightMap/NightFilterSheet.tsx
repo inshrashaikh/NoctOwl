@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ActivityLevelFilter,
   countActiveFilters,
@@ -94,6 +95,7 @@ export function NightFilterSheet({
   onChange,
   onClose,
 }: Props): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const activeCount = countActiveFilters(filters);
 
   return (
@@ -104,9 +106,14 @@ export function NightFilterSheet({
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+        <View
+          style={[
+            styles.sheet,
+            { paddingBottom: Math.max(20, insets.bottom + 12) },
+          ]}
+        >
           <View style={styles.header}>
-            <View>
+            <View style={{ flex: 1, marginRight: 10 }}>
               <Text style={styles.title}>Night Intelligence Filters</Text>
               <Text style={styles.subtitle}>
                 {activeCount} active filter{activeCount === 1 ? '' : 's'}
@@ -248,8 +255,8 @@ export function NightFilterSheet({
               <Switch
                 value={filters.openNowOnly}
                 onValueChange={(v) => onChange({ ...filters, openNowOnly: v })}
-                trackColor={{ false: '#334155', true: '#0284C7' }}
-                thumbColor={filters.openNowOnly ? '#38BDF8' : '#94A3B8'}
+                trackColor={{ false: '#CBD5E1', true: '#2563EB' }}
+                thumbColor="#FFFFFF"
               />
             </View>
 
@@ -501,10 +508,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   privacyBanner: {
-    color: '#67E8F9',
-    backgroundColor: 'rgba(34, 211, 238, 0.1)',
+    color: '#0E7490',
+    backgroundColor: '#ECFEFF',
     borderWidth: 1,
-    borderColor: 'rgba(34, 211, 238, 0.25)',
+    borderColor: '#A5F3FC',
     borderRadius: 10,
     padding: 10,
     fontSize: 11,

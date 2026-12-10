@@ -266,6 +266,21 @@ export async function selectTripRoute(
   return res.data;
 }
 
+export async function replanTripRoute(
+  tripId: string,
+  input: {
+    currentLat: number;
+    currentLon: number;
+    selectedKind?: 'safety_prioritized' | 'balanced' | 'shortest';
+  },
+): Promise<SafeRouteResponse> {
+  const res = await apiClient.post<SafeRouteResponse>(
+    `/trips/${tripId}/replan`,
+    input,
+  );
+  return res.data;
+}
+
 export async function calculateTripRoute(
   tripId: string,
 ): Promise<{ tripId: string; distanceKm: number; etaMinutes: number }> {

@@ -3,6 +3,8 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,9 +12,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { requestOtp, verifyOtp } from '../api/auth';
 import { getApiBaseUrl, USB_LOCAL_API_URL } from '../api/client';
 import { useAuthStore } from '../store/authStore';
+import { LIGHT_UI_THEME } from '../theme/noctowlTheme';
 
 export function LoginScreen(): React.JSX.Element {
   const [phone, setPhone] = useState('');
@@ -98,185 +102,226 @@ export function LoginScreen(): React.JSX.Element {
   };
 
   return (
-    <ScrollView
-      style={styles.scroll}
-      contentContainerStyle={styles.container}
-      keyboardShouldPersistTaps="handled"
-    >
-      <Text style={styles.title}>NoctOwl</Text>
-      <Text style={styles.subtitle}>Night-Travel Safety Companion</Text>
-
-      <TextInput
-        style={styles.input}
-        placeholder="+911234567890"
-        placeholderTextColor="#64748B"
-        keyboardType="phone-pad"
-        value={phone}
-        onChangeText={setPhone}
-        editable={!otpSent && !loading}
-      />
-
-      {otpSent ? (
-        <>
-          <TextInput
-            style={styles.input}
-            placeholder="6-digit OTP"
-            placeholderTextColor="#64748B"
-            keyboardType="number-pad"
-            maxLength={6}
-            value={otp}
-            onChangeText={setOtp}
-            editable={!loading}
-          />
-          <Pressable
-            style={styles.primaryButton}
-            onPress={() => void handleVerifyOtp()}
-            disabled={loading}
-          >
-            {loading ? (
-              <ActivityIndicator color="#0F172A" />
-            ) : (
-              <Text style={styles.primaryButtonText}>Verify &amp; Sign In</Text>
-            )}
-          </Pressable>
-          <Pressable
-            style={styles.linkButton}
-            onPress={() => {
-              setOtpSent(false);
-              setOtp('');
-            }}
-          >
-            <Text style={styles.linkText}>Change phone number</Text>
-          </Pressable>
-        </>
-      ) : (
-        <Pressable
-          style={styles.primaryButton}
-          onPress={() => void handleRequestOtp()}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color="#0F172A" />
-          ) : (
-            <Text style={styles.primaryButtonText}>Send OTP</Text>
-          )}
-        </Pressable>
-      )}
-
-      <Pressable
-        style={styles.serverToggle}
-        onPress={() => setShowServerConfig((v) => !v)}
+    <SafeAreaView style={styles.safeRoot}>
+      <KeyboardAvoidingView
+        style={styles.safeRoot}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Text style={styles.serverToggleText}>
-          Server URL: {apiBaseUrl} {showServerConfig ? '▲' : '▼'}
-        </Text>
-      </Pressable>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.container}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.card}>
+            <Text style={styles.eyebrow}>CHHATRAPATI SAMBHAJINAGAR</Text>
+            <Text style={styles.title}>NoctOwl</Text>
+            <Text style={styles.subtitle}>Night-Travel Safety Companion</Text>
 
-      {showServerConfig && (
-        <View style={styles.serverBox}>
-          <View style={styles.presetRow}>
+            <TextInput
+              style={styles.input}
+              placeholder="+911234567890"
+              placeholderTextColor={LIGHT_UI_THEME.textMuted}
+              keyboardType="phone-pad"
+              value={phone}
+              onChangeText={setPhone}
+              editable={!otpSent && !loading}
+            />
+
+            {otpSent ? (
+              <>
+                <TextInput
+                  style={styles.input}
+                  placeholder="6-digit OTP"
+                  placeholderTextColor={LIGHT_UI_THEME.textMuted}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  value={otp}
+                  onChangeText={setOtp}
+                  editable={!loading}
+                />
+                <Pressable
+                  style={styles.primaryButton}
+                  onPress={() => void handleVerifyOtp()}
+                  disabled={loading}
+                >
+                  {loading ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.primaryButtonText}>Verify &amp; Sign In</Text>
+                  )}
+                </Pressable>
+                <Pressable
+                  style={styles.linkButton}
+                  onPress={() => {
+                    setOtpSent(false);
+                    setOtp('');
+                  }}
+                >
+                  <Text style={styles.linkText}>Change phone number</Text>
+                </Pressable>
+              </>
+            ) : (
+              <Pressable
+                style={styles.primaryButton}
+                onPress={() => void handleRequestOtp()}
+                disabled={loading}
+              >
+                {loading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.primaryButtonText}>Send OTP</Text>
+                )}
+              </Pressable>
+            )}
+
             <Pressable
-              style={styles.presetBtn}
-              onPress={() => void handleSaveAndTestServer(USB_LOCAL_API_URL)}
+              style={styles.serverToggle}
+              onPress={() => setShowServerConfig((v) => !v)}
             >
-              <Text style={styles.presetBtnText}>USB (127.0.0.1:3000)</Text>
+              <Text style={styles.serverToggleText}>
+                {showServerConfig
+                  ? `Hide Server Settings (${apiBaseUrl})`
+                  : `Server URL: ${apiBaseUrl}`}
+              </Text>
             </Pressable>
-            <Pressable
-              style={styles.presetBtn}
-              onPress={() => void handleSaveAndTestServer('http://10.42.0.1:3000')}
-            >
-              <Text style={styles.presetBtnText}>Hotspot (10.42.0.1)</Text>
-            </Pressable>
+
+            {showServerConfig && (
+              <View style={styles.serverBox}>
+                <View style={styles.presetRow}>
+                  <Pressable
+                    style={styles.presetBtn}
+                    onPress={() => void handleSaveAndTestServer(USB_LOCAL_API_URL)}
+                  >
+                    <Text style={styles.presetBtnText}>USB (127.0.0.1:3000)</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.presetBtn}
+                    onPress={() => void handleSaveAndTestServer('http://10.42.0.1:3000')}
+                  >
+                    <Text style={styles.presetBtnText}>Hotspot (10.42.0.1)</Text>
+                  </Pressable>
+                </View>
+                <TextInput
+                  style={styles.input}
+                  value={serverUrlInput}
+                  onChangeText={setServerUrlInput}
+                  placeholder="http://192.168.x.x:3000"
+                  placeholderTextColor={LIGHT_UI_THEME.textMuted}
+                  autoCapitalize="none"
+                />
+                <Pressable
+                  style={styles.secondaryBtn}
+                  onPress={() => void handleSaveAndTestServer()}
+                >
+                  <Text style={styles.secondaryBtnText}>Save &amp; Test Connection</Text>
+                </Pressable>
+                {serverStatus && (
+                  <Text style={styles.serverStatusText}>Status: {serverStatus}</Text>
+                )}
+              </View>
+            )}
           </View>
-          <TextInput
-            style={styles.input}
-            value={serverUrlInput}
-            onChangeText={setServerUrlInput}
-            placeholder="http://192.168.x.x:3000"
-            placeholderTextColor="#64748B"
-            autoCapitalize="none"
-          />
-          <Pressable
-            style={styles.secondaryBtn}
-            onPress={() => void handleSaveAndTestServer()}
-          >
-            <Text style={styles.secondaryBtnText}>Save &amp; Test Connection</Text>
-          </Pressable>
-          {serverStatus && (
-            <Text style={styles.serverStatusText}>Status: {serverStatus}</Text>
-          )}
-        </View>
-      )}
-    </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flex: 1, backgroundColor: '#0F172A' },
+  safeRoot: { flex: 1, backgroundColor: LIGHT_UI_THEME.bgCanvas },
+  scroll: { flex: 1, backgroundColor: LIGHT_UI_THEME.bgCanvas },
   container: {
     flexGrow: 1,
     justifyContent: 'center',
-    padding: 24,
+    padding: 20,
+  },
+  card: {
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: LIGHT_UI_THEME.borderSubtle,
+    padding: 22,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 3,
+  },
+  eyebrow: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.9,
+    color: LIGHT_UI_THEME.accentPrimary,
+    textAlign: 'center',
+    marginBottom: 4,
   },
   title: {
-    fontSize: 32,
-    fontWeight: '700',
-    color: '#F8FAFC',
+    fontSize: 30,
+    fontWeight: '800',
+    color: LIGHT_UI_THEME.textPrimary,
     textAlign: 'center',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   subtitle: {
-    fontSize: 15,
-    color: '#94A3B8',
+    fontSize: 14,
+    color: LIGHT_UI_THEME.textSecondary,
     textAlign: 'center',
-    marginBottom: 32,
+    marginBottom: 24,
   },
   input: {
-    backgroundColor: '#1E293B',
-    color: '#F8FAFC',
-    borderRadius: 10,
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    color: LIGHT_UI_THEME.textPrimary,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#334155',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    fontSize: 16,
+    borderColor: LIGHT_UI_THEME.borderStrong,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    fontSize: 15,
+    minHeight: 48,
     marginBottom: 14,
   },
   primaryButton: {
-    backgroundColor: '#38BDF8',
-    borderRadius: 10,
-    paddingVertical: 15,
+    backgroundColor: LIGHT_UI_THEME.accentPrimary,
+    borderRadius: 12,
+    minHeight: 48,
+    justifyContent: 'center',
     alignItems: 'center',
     marginTop: 4,
   },
   primaryButtonText: {
-    color: '#0F172A',
-    fontSize: 16,
+    color: '#FFFFFF',
+    fontSize: 15,
     fontWeight: '700',
   },
   linkButton: {
-    marginTop: 16,
+    marginTop: 14,
+    minHeight: 40,
+    justifyContent: 'center',
     alignItems: 'center',
   },
   linkText: {
-    color: '#38BDF8',
+    color: LIGHT_UI_THEME.accentPrimary,
     fontSize: 14,
+    fontWeight: '600',
   },
   serverToggle: {
-    marginTop: 28,
+    marginTop: 22,
+    minHeight: 36,
+    justifyContent: 'center',
     alignItems: 'center',
   },
   serverToggleText: {
-    color: '#64748B',
+    color: LIGHT_UI_THEME.textMuted,
     fontSize: 12,
+    fontWeight: '600',
   },
   serverBox: {
     marginTop: 12,
-    backgroundColor: '#1E293B',
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: LIGHT_UI_THEME.borderSubtle,
   },
   presetRow: {
     flexDirection: 'row',
@@ -285,32 +330,36 @@ const styles = StyleSheet.create({
   },
   presetBtn: {
     flex: 1,
-    backgroundColor: '#0F172A',
-    borderRadius: 8,
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#475569',
-    paddingVertical: 8,
+    borderColor: LIGHT_UI_THEME.borderStrong,
+    paddingVertical: 9,
+    minHeight: 40,
+    justifyContent: 'center',
     alignItems: 'center',
   },
   presetBtnText: {
-    color: '#CBD5E1',
+    color: LIGHT_UI_THEME.textPrimary,
     fontSize: 11,
     fontWeight: '600',
   },
   secondaryBtn: {
-    backgroundColor: '#334155',
-    borderRadius: 8,
-    paddingVertical: 10,
+    backgroundColor: LIGHT_UI_THEME.textPrimary,
+    borderRadius: 10,
+    minHeight: 44,
+    justifyContent: 'center',
     alignItems: 'center',
   },
   secondaryBtnText: {
-    color: '#F8FAFC',
+    color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
   },
   serverStatusText: {
-    color: '#38BDF8',
+    color: LIGHT_UI_THEME.accentPrimary,
     fontSize: 12,
+    fontWeight: '600',
     textAlign: 'center',
     marginTop: 8,
   },

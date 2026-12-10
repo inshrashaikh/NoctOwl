@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +13,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ReportCategoryCode,
   submitCommunityReport,
@@ -56,12 +59,22 @@ export function CommunityReportModal({
   onSubmitted,
   onClose,
 }: Props): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const [category, setCategory] = useState<ReportCategoryCode>('POOR_LIGHTING');
   const [severity, setSeverity] = useState<'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'>('MEDIUM');
   const [description, setDescription] = useState<string>('');
   const [imageUrl, setImageUrl] = useState<string>('');
   const [consentGranted, setConsentGranted] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
+
+  const resetFormAndClose = (): void => {
+    setCategory('POOR_LIGHTING');
+    setSeverity('MEDIUM');
+    setDescription('');
+    setImageUrl('');
+    setConsentGranted(false);
+    onClose();
+  };
 
   const handleSubmit = async (): Promise<void> => {
     if (!consentGranted) {
@@ -132,23 +145,34 @@ export function CommunityReportModal({
       visible={visible}
       animationType="slide"
       transparent
-      onRequestClose={onClose}
+      onRequestClose={resetFormAndClose}
     >
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+      <KeyboardAvoidingView
+        style={styles.backdrop}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View
+          style={[
+            styles.sheet,
+            { paddingBottom: Math.max(20, insets.bottom + 12) },
+          ]}
+        >
           <View style={styles.header}>
-            <View>
+            <View style={{ flex: 1, marginRight: 10 }}>
               <Text style={styles.title}>Report Night Safety Concern</Text>
               <Text style={styles.coordsText}>
                 Pin: {coords.lat.toFixed(5)}, {coords.lon.toFixed(5)}
               </Text>
             </View>
-            <Pressable style={styles.closeBtn} onPress={onClose}>
+            <Pressable style={styles.closeBtn} onPress={resetFormAndClose}>
               <Text style={styles.closeText}>Cancel</Text>
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
             <View style={styles.unverifiedNotice}>
               <Text style={styles.unverifiedNoticeText}>
                 New reports are publicly tagged as UNVERIFIED until reviewed,
@@ -227,8 +251,8 @@ export function CommunityReportModal({
               <Switch
                 value={consentGranted}
                 onValueChange={setConsentGranted}
-                trackColor={{ false: '#334155', true: '#0284C7' }}
-                thumbColor={consentGranted ? '#38BDF8' : '#94A3B8'}
+                trackColor={{ false: '#CBD5E1', true: '#2563EB' }}
+                thumbColor="#FFFFFF"
               />
               <Text style={styles.consentText}>
                 I consent to share these coordinates and observation for
@@ -246,7 +270,7 @@ export function CommunityReportModal({
               onPress={() => void handleSubmit()}
             >
               {submitting ? (
-                <ActivityIndicator color={NIGHT_THEME.bgDeep} />
+                <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.submitText}>
                   {isOnline ? 'Submit Geotagged Report' : 'Queue Report Offline'}
@@ -255,7 +279,7 @@ export function CommunityReportModal({
             </Pressable>
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -305,15 +329,15 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   unverifiedNotice: {
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    backgroundColor: '#FFFBEB',
     borderRadius: 10,
     padding: 10,
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.35)',
+    borderColor: '#FDE68A',
     marginBottom: 10,
   },
   unverifiedNoticeText: {
-    color: '#FDE68A',
+    color: '#92400E',
     fontSize: 11,
     lineHeight: 16,
   },
@@ -404,7 +428,7 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   submitText: {
-    color: NIGHT_THEME.bgDeep,
+    color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 14,
   },

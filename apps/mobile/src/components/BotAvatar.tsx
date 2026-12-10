@@ -54,9 +54,9 @@ export function BotAvatar({
         : BOT_THEME.indigo;
 
   const eyeColor = isAlert
-    ? '#FCA5A5'
+    ? '#DC2626'
     : isListening
-      ? '#6EE7B7'
+      ? '#059669'
       : BOT_THEME.cyan;
 
   return (
@@ -98,10 +98,10 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#050B1C',
+    backgroundColor: '#FFFFFF',
   },
   innerCircle: {
-    backgroundColor: '#0F1C3A',
+    backgroundColor: '#F0F9FF',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,

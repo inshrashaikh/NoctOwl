@@ -548,7 +548,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   coreSphere: {
-    backgroundColor: '#060D20',
+    backgroundColor: '#F0F9FF',
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -620,7 +620,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   armedMiniText: {
-    color: '#6EE7B7',
+    color: '#047857',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.6,

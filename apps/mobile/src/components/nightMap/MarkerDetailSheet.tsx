@@ -12,22 +12,25 @@ import {
 import { IntelligenceMarkerDto } from '../../api/nightIntelligence';
 import {
   getDataStateBadge,
+  getMapOverlayTheme,
   getVerificationBadge,
-  NIGHT_THEME,
+  MapThemeMode,
 } from './nightMapTheme';
 
 interface Props {
   marker: IntelligenceMarkerDto | null;
   distanceMeters: number | null;
+  mapTheme?: MapThemeMode;
   onClose: () => void;
   onNavigateSafeRoute: (lat: number, lon: number, label: string) => void;
-  onReportAtLocation: (lat: number, lon: number) => void;
+  onReportAtLocation?: (lat: number, lon: number) => void;
   onFlagReport?: (reportId: string) => void;
 }
 
 export function MarkerDetailSheet({
   marker,
   distanceMeters,
+  mapTheme = 'light',
   onClose,
   onNavigateSafeRoute,
   onReportAtLocation,
@@ -35,8 +38,9 @@ export function MarkerDetailSheet({
 }: Props): React.JSX.Element | null {
   if (!marker) return null;
 
-  const stateBadge = getDataStateBadge(marker.dataState);
-  const verBadge = getVerificationBadge(marker.verificationStatus);
+  const theme = getMapOverlayTheme(mapTheme);
+  const stateBadge = getDataStateBadge(marker.dataState, mapTheme);
+  const verBadge = getVerificationBadge(marker.verificationStatus, mapTheme);
   const isCommunityReport = marker.id.startsWith('report:');
   const rawReportId = isCommunityReport
     ? marker.id.replace('report:', '')
@@ -65,17 +69,48 @@ export function MarkerDetailSheet({
       transparent
       onRequestClose={onClose}
     >
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+      <View style={[styles.backdrop, { backgroundColor: theme.scrim }]}>
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: theme.bgSurface,
+              borderColor: theme.borderSubtle,
+            },
+          ]}
+        >
+          <View style={styles.handle} />
           <View style={styles.header}>
             <View style={{ flex: 1, marginRight: 10 }}>
-              <Text style={styles.title}>{marker.name}</Text>
-              <Text style={styles.category}>
+              <Text style={[styles.title, { color: theme.textPrimary }]}>
+                {marker.name}
+              </Text>
+              <Text style={[styles.category, { color: theme.textMuted }]}>
                 {marker.category.replace(/_/g, ' ')}
+                {distanceMeters !== null
+                  ? ` · ${
+                      distanceMeters < 1000
+                        ? `${distanceMeters} m away`
+                        : `${(distanceMeters / 1000).toFixed(2)} km away`
+                    }`
+                  : ''}
               </Text>
             </View>
-            <Pressable style={styles.closeBtn} onPress={onClose}>
-              <Text style={styles.closeText}>Close</Text>
+            <Pressable
+              style={[
+                styles.closeBtn,
+                {
+                  backgroundColor: theme.bgCardElevated,
+                  borderColor: theme.borderSubtle,
+                },
+              ]}
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close facility details"
+            >
+              <Text style={[styles.closeText, { color: theme.textPrimary }]}>
+                Close
+              </Text>
             </Pressable>
           </View>
 
@@ -95,38 +130,46 @@ export function MarkerDetailSheet({
                 <View
                   style={[
                     styles.badge,
-                    { backgroundColor: 'rgba(34, 211, 238, 0.22)' },
+                    { backgroundColor: 'rgba(8, 145, 178, 0.16)' },
                   ]}
                 >
-                  <Text style={[styles.badgeText, { color: '#22D3EE' }]}>
+                  <Text style={[styles.badgeText, { color: theme.accentCyan }]}>
                     ASSISTANCE PARTNER
                   </Text>
                 </View>
               )}
             </View>
 
-            <View style={styles.detailGrid}>
+            <View
+              style={[
+                styles.detailGrid,
+                {
+                  backgroundColor: theme.bgCardElevated,
+                  borderColor: theme.borderSubtle,
+                },
+              ]}
+            >
+              {marker.address ? (
+                <DetailRow
+                  label="Address"
+                  value={marker.address}
+                  textColor={theme.textPrimary}
+                  labelColor={theme.textMuted}
+                />
+              ) : null}
+              {marker.phone ? (
+                <DetailRow
+                  label="Phone"
+                  value={marker.phone}
+                  textColor={theme.textPrimary}
+                  labelColor={theme.textMuted}
+                />
+              ) : null}
               <DetailRow
                 label="Coordinates"
-                value={`${marker.lat.toFixed(6)}, ${marker.lon.toFixed(6)} (${marker.coordinatePrecision})`}
-              />
-              {distanceMeters !== null && (
-                <DetailRow
-                  label="Distance"
-                  value={
-                    distanceMeters < 1000
-                      ? `${distanceMeters} m away`
-                      : `${(distanceMeters / 1000).toFixed(2)} km away`
-                  }
-                />
-              )}
-              <DetailRow
-                label="Data Source"
-                value={`${marker.source} (${marker.license})`}
-              />
-              <DetailRow
-                label="Last Updated"
-                value={new Date(marker.lastUpdatedAt).toLocaleString()}
+                value={`${marker.lat.toFixed(5)}, ${marker.lon.toFixed(5)} (${marker.coordinatePrecision})`}
+                textColor={theme.textPrimary}
+                labelColor={theme.textMuted}
               />
               <DetailRow
                 label="Opening Hours"
@@ -141,6 +184,20 @@ export function MarkerDetailSheet({
                       }`
                     : 'Not verified / unavailable'
                 }
+                textColor={theme.textPrimary}
+                labelColor={theme.textMuted}
+              />
+              <DetailRow
+                label="Data Source"
+                value={`${marker.source} (${marker.license})`}
+                textColor={theme.textPrimary}
+                labelColor={theme.textMuted}
+              />
+              <DetailRow
+                label="Freshness"
+                value={new Date(marker.lastUpdatedAt).toLocaleString()}
+                textColor={theme.textPrimary}
+                labelColor={theme.textMuted}
               />
               <DetailRow
                 label="Confidence"
@@ -149,64 +206,128 @@ export function MarkerDetailSheet({
                     ? `${Math.round(marker.confidence * 100)}%`
                     : 'Not scored'
                 }
+                textColor={theme.textPrimary}
+                labelColor={theme.textMuted}
               />
             </View>
 
             {marker.description ? (
-              <View style={styles.noteBox}>
-                <Text style={styles.noteLabel}>Report Description</Text>
-                <Text style={styles.noteText}>{marker.description}</Text>
+              <View
+                style={[
+                  styles.noteBox,
+                  {
+                    backgroundColor: theme.bgCardElevated,
+                    borderColor: theme.borderSubtle,
+                  },
+                ]}
+              >
+                <Text style={[styles.noteLabel, { color: theme.accentPrimary }]}>
+                  Details
+                </Text>
+                <Text style={[styles.noteText, { color: theme.textSecondary }]}>
+                  {marker.description}
+                </Text>
               </View>
             ) : null}
 
-            <View style={styles.noteBox}>
-              <Text style={styles.noteLabel}>Coverage & Verification Note</Text>
-              <Text style={styles.noteText}>{marker.coverageNote}</Text>
+            <View
+              style={[
+                styles.noteBox,
+                {
+                  backgroundColor: theme.bgCardElevated,
+                  borderColor: theme.borderSubtle,
+                },
+              ]}
+            >
+              <Text style={[styles.noteLabel, { color: theme.accentPrimary }]}>
+                Verification &amp; Context
+              </Text>
+              <Text style={[styles.noteText, { color: theme.textSecondary }]}>
+                {marker.coverageNote}
+              </Text>
               {!marker.isAssistancePartner && !isCommunityReport && (
-                <Text style={[styles.noteText, { color: '#FBBF24', marginTop: 4 }]}>
-                  Note: Unless explicitly badged as a NoctOwl Assistance Partner,
-                  commercial places have not agreed to provide emergency help.
+                <Text
+                  style={[
+                    styles.noteText,
+                    { color: theme.amber, marginTop: 4 },
+                  ]}
+                >
+                  Unless badged as a NoctOwl Assistance Partner, commercial places
+                  are shown for visibility/reference only.
                 </Text>
               )}
             </View>
 
             <View style={styles.actions}>
               <Pressable
-                style={styles.primaryBtn}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: theme.accentPrimary },
+                ]}
                 onPress={() =>
                   onNavigateSafeRoute(marker.lat, marker.lon, marker.name)
                 }
               >
-                <Text style={styles.primaryBtnText}>
+                <Text style={[styles.primaryBtnText, { color: theme.onPrimary }]}>
                   Navigate (Safe Route)
                 </Text>
               </Pressable>
               <Pressable
-                style={styles.secondaryBtn}
+                style={[
+                  styles.secondaryBtn,
+                  {
+                    backgroundColor: theme.bgCardElevated,
+                    borderColor: theme.borderStrong,
+                  },
+                ]}
                 onPress={() => void openExternalDirections()}
               >
-                <Text style={styles.secondaryBtnText}>Open Directions</Text>
+                <Text
+                  style={[styles.secondaryBtnText, { color: theme.textPrimary }]}
+                >
+                  External Maps
+                </Text>
               </Pressable>
             </View>
 
-            <View style={[styles.actions, { marginTop: 8 }]}>
-              <Pressable
-                style={styles.secondaryBtn}
-                onPress={() => onReportAtLocation(marker.lat, marker.lon)}
-              >
-                <Text style={styles.secondaryBtnText}>
-                  Report Concern Here
-                </Text>
-              </Pressable>
-              {rawReportId && onFlagReport && (
-                <Pressable
-                  style={styles.dangerOutlineBtn}
-                  onPress={() => onFlagReport(rawReportId)}
-                >
-                  <Text style={styles.dangerOutlineText}>Flag Inaccurate</Text>
-                </Pressable>
-              )}
-            </View>
+            {(onReportAtLocation || (rawReportId && onFlagReport)) && (
+              <View style={[styles.actions, { marginTop: 8 }]}>
+                {onReportAtLocation && (
+                  <Pressable
+                    style={[
+                      styles.secondaryBtn,
+                      {
+                        backgroundColor: theme.bgCardElevated,
+                        borderColor: theme.borderStrong,
+                      },
+                    ]}
+                    onPress={() => onReportAtLocation(marker.lat, marker.lon)}
+                  >
+                    <Text
+                      style={[
+                        styles.secondaryBtnText,
+                        { color: theme.textPrimary },
+                      ]}
+                    >
+                      Report Concern Here
+                    </Text>
+                  </Pressable>
+                )}
+                {rawReportId && onFlagReport && (
+                  <Pressable
+                    style={[
+                      styles.dangerOutlineBtn,
+                      { borderColor: theme.red },
+                    ]}
+                    onPress={() => onFlagReport(rawReportId)}
+                  >
+                    <Text style={[styles.dangerOutlineText, { color: theme.red }]}>
+                      Flag Inaccurate
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
           </ScrollView>
         </View>
       </View>
@@ -217,14 +338,18 @@ export function MarkerDetailSheet({
 function DetailRow({
   label,
   value,
+  textColor,
+  labelColor,
 }: {
   label: string;
   value: string;
+  textColor: string;
+  labelColor: string;
 }): React.JSX.Element {
   return (
     <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.rowValue}>{value}</Text>
+      <Text style={[styles.rowLabel, { color: labelColor }]}>{label}</Text>
+      <Text style={[styles.rowValue, { color: textColor }]}>{value}</Text>
     </View>
   );
 }
@@ -232,17 +357,25 @@ function DetailRow({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.65)',
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: NIGHT_THEME.bgSurface,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     borderTopWidth: 1,
-    borderColor: NIGHT_THEME.borderStrong,
-    maxHeight: '78%',
-    padding: 16,
+    maxHeight: '80%',
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 22,
+  },
+  handle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#94A3B8',
+    alignSelf: 'center',
+    marginBottom: 10,
+    opacity: 0.45,
   },
   header: {
     flexDirection: 'row',
@@ -251,126 +384,118 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   title: {
-    color: NIGHT_THEME.textPrimary,
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '700',
   },
   category: {
-    color: NIGHT_THEME.accentSky,
     fontSize: 12,
     fontWeight: '600',
     marginTop: 2,
+    textTransform: 'capitalize',
   },
   closeBtn: {
-    backgroundColor: NIGHT_THEME.bgCard,
+    borderRadius: 10,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
+    paddingVertical: 8,
     borderWidth: 1,
-    borderColor: NIGHT_THEME.borderSubtle,
+    minHeight: 40,
+    justifyContent: 'center',
   },
   closeText: {
-    color: NIGHT_THEME.textSecondary,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   badgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
     marginBottom: 12,
   },
   badge: {
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
   },
   badgeText: {
-    fontSize: 10,
-    fontWeight: '800',
+    fontSize: 11,
+    fontWeight: '700',
   },
   detailGrid: {
-    backgroundColor: NIGHT_THEME.bgCard,
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 12,
-    borderWidth: 1,
-    borderColor: NIGHT_THEME.borderSubtle,
     gap: 8,
+    marginBottom: 12,
+    borderWidth: 1,
   },
   row: {
-    gap: 2,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
   },
   rowLabel: {
-    color: NIGHT_THEME.textMuted,
-    fontSize: 10,
-    fontWeight: '700',
-    textTransform: 'uppercase',
+    fontSize: 12,
+    width: 100,
   },
   rowValue: {
-    color: NIGHT_THEME.textPrimary,
-    fontSize: 13,
+    fontSize: 12,
+    flex: 1,
+    textAlign: 'right',
+    fontWeight: '500',
   },
   noteBox: {
-    backgroundColor: NIGHT_THEME.bgCard,
     borderRadius: 12,
     padding: 12,
-    marginTop: 10,
+    marginBottom: 12,
     borderWidth: 1,
-    borderColor: NIGHT_THEME.borderSubtle,
   },
   noteLabel: {
-    color: NIGHT_THEME.textMuted,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     marginBottom: 4,
   },
   noteText: {
-    color: NIGHT_THEME.textSecondary,
     fontSize: 12,
     lineHeight: 17,
   },
   actions: {
     flexDirection: 'row',
     gap: 8,
-    marginTop: 14,
   },
   primaryBtn: {
     flex: 1,
-    backgroundColor: NIGHT_THEME.accentSky,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
+    minHeight: 46,
+    justifyContent: 'center',
   },
   primaryBtnText: {
-    color: NIGHT_THEME.bgDeep,
     fontWeight: '700',
     fontSize: 13,
   },
   secondaryBtn: {
     flex: 1,
-    backgroundColor: NIGHT_THEME.bgCardElevated,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: NIGHT_THEME.borderStrong,
+    minHeight: 46,
+    justifyContent: 'center',
   },
   secondaryBtnText: {
-    color: NIGHT_THEME.textPrimary,
     fontWeight: '600',
     fontSize: 13,
   },
   dangerOutlineBtn: {
     flex: 1,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    borderRadius: 10,
+    borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.45)',
+    minHeight: 46,
+    justifyContent: 'center',
   },
   dangerOutlineText: {
-    color: '#FCA5A5',
     fontWeight: '700',
     fontSize: 13,
   },

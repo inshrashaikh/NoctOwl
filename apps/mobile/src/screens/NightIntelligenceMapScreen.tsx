@@ -22,7 +22,10 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import type { RootStackParamList } from '../../App';
 import {
   CollectiveCorridorMemoryResponse,
@@ -34,34 +37,43 @@ import {
   fetchNightIntelligenceLayers,
   fetchSafeHavens,
   flagCommunityReport,
-  heatmapCellsToGeoJson,
   IntelligenceMarkerDto,
-  lightingSegmentsToGeoJson,
   MapSearchResultDto,
-  markersToGeoJson,
   NightIntelligenceInsightsDto,
   NightIntelligenceResponseDto,
   NightMapFilters,
   SafeHavenItemDto,
   SafeHavensResponseDto,
+  SafetyZoneFeatureDto,
   searchNightMapPlaces,
   TimePresetFilter,
 } from '../api/nightIntelligence';
 import { createTrip } from '../api/trips';
 import { haversineMeters } from '../bot/routeDeviation';
+import {
+  CompassRecenterIcon,
+  LayersStackIcon,
+  ThemeToggleIcon,
+} from '../components/icons/NavIcons';
+import { MapLayerControlSheet } from '../components/map/MapLayerControlSheet';
+import { SafetyMapLayers } from '../components/map/SafetyMapLayers';
+import { SafetyZoneDetailSheet } from '../components/map/SafetyZoneDetailSheet';
 import { CommunityReportModal } from '../components/nightMap/CommunityReportModal';
 import { MarkerDetailSheet } from '../components/nightMap/MarkerDetailSheet';
-import { NIGHT_THEME } from '../components/nightMap/nightMapTheme';
 import { NightFilterSheet } from '../components/nightMap/NightFilterSheet';
 import { NightInsightsSheet } from '../components/nightMap/NightInsightsSheet';
-import { NightLayerLegendSheet } from '../components/nightMap/NightLayerLegendSheet';
+import { getMapOverlayTheme } from '../components/nightMap/nightMapTheme';
 import { SafeHavenDiscoverySheet } from '../components/nightMap/SafeHavenDiscoverySheet';
 import {
   cacheNightIntelligenceLocally,
   getCachedNightIntelligenceLocally,
 } from '../db/queue';
 import {
-  getNightMapStyle,
+  resolveNightLayersFromPreferences,
+  useMapSettingsStore,
+} from '../store/mapSettingsStore';
+import {
+  getMapStyleForTheme,
   NIGHT_LAYER_META,
   NightLayerKey,
 } from '../utils/nightMapStyle';
@@ -70,16 +82,45 @@ type Props = NativeStackScreenProps<RootStackParamList, 'NightIntelligenceMap'>;
 
 const DEFAULT_COORDS: [number, number] = [75.3433, 19.8762]; // Chhatrapati Sambhajinagar
 
+function isValidCustomDateRange(filters: NightMapFilters): boolean {
+  if (filters.timePreset !== 'CUSTOM') return true;
+  if (filters.customFrom.trim().length < 10 || filters.customTo.trim().length < 10) {
+    return false;
+  }
+  const from = new Date(filters.customFrom.trim());
+  const to = new Date(filters.customTo.trim());
+  return !Number.isNaN(from.getTime()) && !Number.isNaN(to.getTime()) && from <= to;
+}
+
 export function NightIntelligenceMapScreen({
   route,
   navigation,
 }: Props): React.JSX.Element {
   const initialLat = route.params?.initialLat ?? DEFAULT_COORDS[1];
   const initialLon = route.params?.initialLon ?? DEFAULT_COORDS[0];
+  const focusLayerParam = route.params?.focusLayer;
 
   const mapRef = useRef<MapRef>(null);
   const cameraRef = useRef<CameraRef>(null);
   const fetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const mapTheme = useMapSettingsStore((s) => s.mapTheme);
+  const toggleMapTheme = useMapSettingsStore((s) => s.toggleMapTheme);
+  const layerPreferences = useMapSettingsStore((s) => s.layerPreferences);
+  const toggleLayerPreference = useMapSettingsStore(
+    (s) => s.toggleLayerPreference,
+  );
+  const setLayerPreference = useMapSettingsStore((s) => s.setLayerPreference);
+  const resetLayerPreferences = useMapSettingsStore(
+    (s) => s.resetLayerPreferences,
+  );
+  const clearAllFilterLayers = useMapSettingsStore(
+    (s) => s.clearAllFilterLayers,
+  );
+
+  const theme = useMemo(() => getMapOverlayTheme(mapTheme), [mapTheme]);
+  const insets = useSafeAreaInsets();
+  const [styleFallbackTier, setStyleFallbackTier] = useState<0 | 1 | 2>(0);
 
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [userLocation, setUserLocation] = useState<{
@@ -108,6 +149,8 @@ export function NightIntelligenceMapScreen({
   // Selection & Sheet states
   const [selectedMarker, setSelectedMarker] =
     useState<IntelligenceMarkerDto | null>(null);
+  const [selectedSafetyZone, setSelectedSafetyZone] =
+    useState<SafetyZoneFeatureDto | null>(null);
   const [tappedPoint, setTappedPoint] = useState<{
     lat: number;
     lon: number;
@@ -134,21 +177,53 @@ export function NightIntelligenceMapScreen({
   const [loadingInsights, setLoadingInsights] = useState<boolean>(false);
   const [creatingRoute, setCreatingRoute] = useState<boolean>(false);
 
-  const mapStyle = useMemo(() => getNightMapStyle(), []);
+  const activeMapStyle = useMemo(
+    () => getMapStyleForTheme(mapTheme, styleFallbackTier),
+    [mapTheme, styleFallbackTier],
+  );
+
+  useEffect(() => {
+    setStyleFallbackTier(0);
+  }, [mapTheme]);
+
+  // Honor focusLayer navigation parameter from RoleDashboard / shortcuts
+  useEffect(() => {
+    if (!focusLayerParam) return;
+    if (focusLayerParam === 'EMERGENCY_FACILITIES') {
+      setLayerPreference('hospitals', true);
+      setLayerPreference('police', true);
+    } else if (focusLayerParam === 'SAFE_HAVEN_POINTS') {
+      setLayerPreference('safeFacilities', true);
+    } else if (focusLayerParam === 'ROAD_HAZARD_MARKERS') {
+      setLayerPreference('blackSpots', true);
+    } else if (focusLayerParam === 'PUBLIC_TRANSPORT_POINTS') {
+      setLayerPreference('transit', true);
+    }
+  }, [focusLayerParam, setLayerPreference]);
+
+  const syncedFilters = useMemo<NightMapFilters>(
+    () => ({
+      ...filters,
+      layers: resolveNightLayersFromPreferences(layerPreferences),
+    }),
+    [filters, layerPreferences],
+  );
+
   const activeFilterCount = useMemo(
-    () => countActiveFilters(filters),
-    [filters],
+    () => countActiveFilters(syncedFilters),
+    [syncedFilters],
   );
 
   // Connectivity listener
   useEffect(() => {
     const unsub = NetInfo.addEventListener((state) => {
-      setIsOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
+      setIsOnline(
+        Boolean(state.isConnected && state.isInternetReachable !== false),
+      );
     });
     return () => unsub();
   }, []);
 
-  // Battery-friendly focus-aware GPS lookup
   const refreshUserLocation = useCallback(async (recenter: boolean) => {
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
@@ -157,7 +232,7 @@ export function NightIntelligenceMapScreen({
         if (recenter) {
           Alert.alert(
             'Location Permission Needed',
-            'Enable location permission to center the Night Intelligence Map on your current position.',
+            'Enable location permission to center the map on your current position.',
           );
         }
         return;
@@ -174,7 +249,7 @@ export function NightIntelligenceMapScreen({
         setViewportCenter(coords);
         cameraRef.current?.easeTo({
           center: [coords.lon, coords.lat],
-          zoom: 14,
+          zoom: 14.5,
           duration: 450,
         });
       }
@@ -196,14 +271,33 @@ export function NightIntelligenceMapScreen({
   );
 
   const loadIntelligence = useCallback(
-    async (center: { lat: number; lon: number }, activeFilters: NightMapFilters) => {
-      const cacheKey = `night:${center.lat.toFixed(2)}:${center.lon.toFixed(2)}:${activeFilters.timePreset}`;
+    async (
+      center: { lat: number; lon: number },
+      activeFilters: NightMapFilters,
+    ) => {
+      if (!isValidCustomDateRange(activeFilters)) {
+        return;
+      }
+      const cacheKey = `night:${center.lat.toFixed(2)}:${center.lon.toFixed(2)}:${activeFilters.timePreset}:${activeFilters.openNowOnly ? 'open' : 'all'}`;
       try {
         setLoadingLayers(true);
-        const radiusMeters = zoomLevel < 12 ? 7500 : 3500;
+        const radiusMeters = zoomLevel < 12 ? 7500 : 4000;
         const data = await fetchNightIntelligenceLayers(
           { lat: center.lat, lon: center.lon, radiusMeters },
-          activeFilters,
+          {
+            ...activeFilters,
+            // Fetch full layer set cleanly; client layerPreferences handles instant zero-lag toggling
+            layers: [
+              'NIGHT_ACTIVITY_HEATMAP',
+              'INCIDENT_HEATMAP',
+              'LIGHTING_COVERAGE',
+              'SAFE_HAVEN_POINTS',
+              'EMERGENCY_FACILITIES',
+              'ROAD_HAZARD_MARKERS',
+              'PUBLIC_TRANSPORT_POINTS',
+              'COMMUNITY_REPORTS',
+            ],
+          },
         );
         setIntelligence(data);
         setUsingCachedSnapshot(false);
@@ -256,7 +350,7 @@ export function NightIntelligenceMapScreen({
       if (hits.length === 0) {
         Alert.alert(
           'No Matches',
-          'Try a city, landmark, or coordinates like "19.8762, 75.3433".',
+          'Try a city landmark, hospital, police station, or "19.8762, 75.3433".',
         );
       }
     } catch {
@@ -321,7 +415,11 @@ export function NightIntelligenceMapScreen({
       setLoadingInsights(true);
       const [data, collective] = await Promise.all([
         fetchNightIntelligenceInsights(
-          { lat: viewportCenter.lat, lon: viewportCenter.lon, radiusMeters: 4500 },
+          {
+            lat: viewportCenter.lat,
+            lon: viewportCenter.lon,
+            radiusMeters: 4500,
+          },
           nextFilters,
         ),
         fetchCollectiveRouteMemory({
@@ -362,21 +460,11 @@ export function NightIntelligenceMapScreen({
     } catch {
       Alert.alert(
         'Route Creation Failed',
-        'Could not start a protected trip right now. Use Open Directions for external map navigation.',
+        'Could not start a protected trip right now. Use External Maps for offline directions.',
       );
     } finally {
       setCreatingRoute(false);
     }
-  };
-
-  const handleToggleLayer = (layer: NightLayerKey): void => {
-    setFilters((prev) => {
-      const exists = prev.layers.includes(layer);
-      const layers = exists
-        ? prev.layers.filter((l) => l !== layer)
-        : [...prev.layers, layer];
-      return { ...prev, layers };
-    });
   };
 
   const handleFlagReport = async (reportId: string): Promise<void> => {
@@ -409,29 +497,39 @@ export function NightIntelligenceMapScreen({
     });
   };
 
-  const markersGeoJson = useMemo(
-    () => markersToGeoJson(intelligence?.markers ?? []),
-    [intelligence?.markers],
-  );
-  const activityHeatmapGeoJson = useMemo(
-    () =>
-      heatmapCellsToGeoJson(
-        intelligence?.layers.nightActivityHeatmap.cells ?? [],
-      ),
-    [intelligence?.layers.nightActivityHeatmap.cells],
-  );
-  const incidentHeatmapGeoJson = useMemo(
-    () =>
-      heatmapCellsToGeoJson(intelligence?.layers.incidentHeatmap.cells ?? []),
-    [intelligence?.layers.incidentHeatmap.cells],
-  );
-  const lightingGeoJson = useMemo(
-    () =>
-      lightingSegmentsToGeoJson(
-        intelligence?.layers.lightingCoverage.segments ?? [],
-      ),
-    [intelligence?.layers.lightingCoverage.segments],
-  );
+  const markerCountsByCategory = useMemo(() => {
+    const markers = intelligence?.markers ?? [];
+    const zones = intelligence?.layers.safetyZones ?? [];
+    return {
+      highRiskZones: zones.filter((z) => z.zoneLevel === 'HIGH_RISK').length,
+      moderateRiskZones: zones.filter((z) => z.zoneLevel === 'MODERATE_RISK')
+        .length,
+      positiveSafetyZones: zones.filter(
+        (z) => z.zoneLevel === 'POSITIVE_INDICATOR',
+      ).length,
+      unknownDataAreas: zones.filter((z) => z.zoneLevel === 'UNKNOWN_DATA')
+        .length,
+      hospitals: markers.filter(
+        (m) => m.category === 'HOSPITAL' || m.category === 'CLINIC',
+      ).length,
+      police: markers.filter((m) => m.category === 'POLICE_STATION').length,
+      pharmacies: markers.filter((m) => m.category === 'PHARMACY').length,
+      petrolPumps: markers.filter((m) => m.category === 'PETROL_PUMP').length,
+      publicFacilities: markers.filter((m) => m.category === 'PUBLIC_TOILET')
+        .length,
+      lighting: markers.filter((m) => m.category === 'STREETLIGHT').length,
+      safeFacilities: markers.filter((m) =>
+        ['BUSINESS_24_7', 'ASSISTANCE_PARTNER'].includes(m.category),
+      ).length,
+      transit: markers.filter(
+        (m) => m.category === 'BUS_STOP' || m.category === 'RAILWAY_STATION',
+      ).length,
+      communityReports: markers.filter(
+        (m) => m.layerType === 'COMMUNITY_REPORTS',
+      ).length,
+    };
+  }, [intelligence?.markers, intelligence?.layers.safetyZones]);
+
   const userLocationGeoJson = useMemo<GeoJSON.FeatureCollection>(
     () => ({
       type: 'FeatureCollection',
@@ -506,18 +604,23 @@ export function NightIntelligenceMapScreen({
       isAssistancePartner: haven.isAssistancePartner,
       confidence: haven.confidence,
       coverageNote: haven.emergencyHelpDisclaimer,
+      address: haven.address,
+      phone: haven.phone,
     });
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.bgDeep }]}>
       <MapLibreMap
         ref={mapRef}
         style={styles.map}
-        mapStyle={mapStyle}
+        mapStyle={activeMapStyle}
         preferredFramesPerSecond={60}
         compass
-        compassPosition={{ top: 138, left: 12 }}
+        compassPosition={{ top: 146, left: 12 }}
+        onDidFailLoadingMap={() =>
+          setStyleFallbackTier((t) => (t < 2 ? ((t + 1) as 0 | 1 | 2) : 2))
+        }
         onRegionDidChange={(e) => {
           const [lon, lat] = e.nativeEvent.center;
           setZoomLevel(e.nativeEvent.zoom);
@@ -537,132 +640,29 @@ export function NightIntelligenceMapScreen({
           }}
         />
 
-        {/* Layer 1: Night Activity Heatmap (Aggregated k>=5) */}
-        <GeoJSONSource id="night-activity-cells" data={activityHeatmapGeoJson}>
-          <Layer
-            id="night-activity-fill"
-            type="fill"
-            paint={{
-              'fill-color': '#06B6D4',
-              'fill-opacity': [
-                'interpolate',
-                ['linear'],
-                ['get', 'intensity'],
-                0,
-                0.14,
-                1,
-                0.48,
-              ],
-            }}
-          />
-        </GeoJSONSource>
-
-        {/* Layer 2: Incident Heatmap */}
-        <GeoJSONSource id="incident-heatmap-cells" data={incidentHeatmapGeoJson}>
-          <Layer
-            id="incident-heatmap-fill"
-            type="fill"
-            paint={{
-              'fill-color': '#F97316',
-              'fill-opacity': [
-                'interpolate',
-                ['linear'],
-                ['get', 'intensity'],
-                0,
-                0.15,
-                1,
-                0.52,
-              ],
-            }}
-          />
-        </GeoJSONSource>
-
-        {/* Layer 3: Lighting Coverage Corridor Proxy */}
-        <GeoJSONSource id="lighting-segments" data={lightingGeoJson}>
-          <Layer
-            id="lighting-lines"
-            type="line"
-            paint={{
-              'line-color': ['get', 'color'],
-              'line-width': 4,
-              'line-opacity': 0.82,
-            }}
-          />
-        </GeoJSONSource>
-
-        {/* Layers 4-8: Clustered Intelligence Markers */}
-        <GeoJSONSource
-          id="night-markers"
-          data={markersGeoJson}
-          cluster
-          clusterRadius={48}
-          clusterMaxZoom={13}
-          onPress={(e) => {
-            e.stopPropagation();
-            const feature = e.nativeEvent.features?.[0];
-            if (!feature) return;
-            const props = (feature.properties ?? {}) as Record<string, unknown>;
-            if (props.cluster && feature.geometry.type === 'Point') {
-              const [lon, lat] = feature.geometry.coordinates;
-              cameraRef.current?.easeTo({
-                center: [lon, lat],
-                zoom: Math.min(16, zoomLevel + 2),
-                duration: 300,
-              });
-              return;
-            }
-            const id = String(props.id ?? '');
-            const found = intelligence?.markers.find((m) => m.id === id);
-            if (found) {
-              setSelectedMarker(found);
-              setTappedPoint({ lat: found.lat, lon: found.lon, label: found.name });
-            }
+        <SafetyMapLayers
+          mapTheme={mapTheme}
+          preferences={layerPreferences}
+          markers={intelligence?.markers ?? []}
+          safetyZones={intelligence?.layers.safetyZones ?? []}
+          showHeatmaps
+          onPressMarker={(found) => {
+            setSelectedSafetyZone(null);
+            setSelectedMarker(found);
+            setTappedPoint({ lat: found.lat, lon: found.lon, label: found.name });
           }}
-        >
-          <Layer
-            id="marker-clusters"
-            type="circle"
-            filter={['has', 'point_count']}
-            paint={{
-              'circle-color': '#0EA5E9',
-              'circle-radius': [
-                'step',
-                ['get', 'point_count'],
-                16,
-                10,
-                21,
-                30,
-                26,
-              ],
-              'circle-stroke-width': 2,
-              'circle-stroke-color': '#E0F2FE',
-              'circle-opacity': 0.9,
-            }}
-          />
-          <Layer
-            id="cluster-count-text"
-            type="symbol"
-            filter={['has', 'point_count']}
-            layout={{
-              'text-field': ['to-string', ['get', 'point_count']],
-              'text-size': 12,
-            }}
-            paint={{
-              'text-color': '#040814',
-            }}
-          />
-          <Layer
-            id="unclustered-markers"
-            type="circle"
-            filter={['!', ['has', 'point_count']]}
-            paint={{
-              'circle-color': ['get', 'color'],
-              'circle-radius': 8,
-              'circle-stroke-width': 2,
-              'circle-stroke-color': '#F8FAFC',
-            }}
-          />
-        </GeoJSONSource>
+          onPressSafetyZone={(zone) => {
+            setSelectedMarker(null);
+            setSelectedSafetyZone(zone);
+          }}
+          onPressCluster={(lon, lat) => {
+            cameraRef.current?.easeTo({
+              center: [lon, lat],
+              zoom: Math.min(16, zoomLevel + 2),
+              duration: 300,
+            });
+          }}
+        />
 
         {/* Tapped coordinate pin */}
         <GeoJSONSource id="tapped-point" data={tappedPointGeoJson}>
@@ -670,10 +670,10 @@ export function NightIntelligenceMapScreen({
             id="tapped-point-circle"
             type="circle"
             paint={{
-              'circle-color': '#22D3EE',
+              'circle-color': theme.accentPrimary,
               'circle-radius': 9,
               'circle-stroke-width': 3,
-              'circle-stroke-color': '#040814',
+              'circle-stroke-color': '#FFFFFF',
             }}
           />
         </GeoJSONSource>
@@ -684,8 +684,8 @@ export function NightIntelligenceMapScreen({
             id="user-gps-puck"
             type="circle"
             paint={{
-              'circle-color': '#38BDF8',
-              'circle-radius': 8,
+              'circle-color': '#2563EB',
+              'circle-radius': 8.5,
               'circle-stroke-width': 3,
               'circle-stroke-color': '#FFFFFF',
             }}
@@ -697,45 +697,83 @@ export function NightIntelligenceMapScreen({
       <SafeAreaView style={styles.topOverlay} pointerEvents="box-none">
         <View style={styles.searchRow}>
           <Pressable
-            style={styles.backBtn}
+            style={[
+              styles.backBtn,
+              {
+                backgroundColor: theme.bgGlass,
+                borderColor: theme.borderStrong,
+              },
+            ]}
             onPress={() => navigation.goBack()}
             accessibilityLabel="Back to trips"
           >
-            <Text style={styles.backBtnText}>Back</Text>
+            <Text style={[styles.backBtnText, { color: theme.textPrimary }]}>
+              Back
+            </Text>
           </Pressable>
           <TextInput
-            style={styles.searchInput}
+            style={[
+              styles.searchInput,
+              {
+                backgroundColor: theme.bgGlass,
+                borderColor: theme.borderStrong,
+                color: theme.textPrimary,
+              },
+            ]}
             value={searchQuery}
             onChangeText={setSearchQuery}
             onSubmitEditing={() => void handleSearch()}
-            placeholder="City, locality, address, or lat, lon"
-            placeholderTextColor={NIGHT_THEME.textMuted}
+            placeholder="Search hospitals, police, locality, or lat, lon"
+            placeholderTextColor={theme.textMuted}
             returnKeyType="search"
           />
           <Pressable
-            style={styles.searchGoBtn}
+            style={[
+              styles.searchGoBtn,
+              { backgroundColor: theme.accentPrimary },
+            ]}
             onPress={() => void handleSearch()}
           >
             {searching ? (
-              <ActivityIndicator size="small" color={NIGHT_THEME.bgDeep} />
+              <ActivityIndicator size="small" color={theme.onPrimary} />
             ) : (
-              <Text style={styles.searchGoText}>Go</Text>
+              <Text style={[styles.searchGoText, { color: theme.onPrimary }]}>
+                Go
+              </Text>
             )}
           </Pressable>
         </View>
 
         {searchResults.length > 0 && (
-          <View style={styles.searchDropdown}>
+          <View
+            style={[
+              styles.searchDropdown,
+              {
+                backgroundColor: theme.bgSurface,
+                borderColor: theme.borderStrong,
+              },
+            ]}
+          >
             <ScrollView style={{ maxHeight: 190 }}>
               {searchResults.map((hit) => (
                 <Pressable
                   key={hit.id}
-                  style={styles.searchHit}
+                  style={[
+                    styles.searchHit,
+                    { borderBottomColor: theme.borderSubtle },
+                  ]}
                   onPress={() => handlePickSearchResult(hit)}
                 >
-                  <Text style={styles.searchHitTitle}>{hit.label}</Text>
-                  <Text style={styles.searchHitSub} numberOfLines={1}>
-                    {hit.subtitle} • {hit.source}
+                  <Text
+                    style={[styles.searchHitTitle, { color: theme.textPrimary }]}
+                  >
+                    {hit.label}
+                  </Text>
+                  <Text
+                    style={[styles.searchHitSub, { color: theme.textMuted }]}
+                    numberOfLines={1}
+                  >
+                    {hit.subtitle} · {hit.source}
                   </Text>
                 </Pressable>
               ))}
@@ -745,33 +783,41 @@ export function NightIntelligenceMapScreen({
 
         {/* Freshness & Coverage Strip */}
         <View style={styles.statusStrip}>
-          <View style={styles.statusPill}>
+          <View
+            style={[
+              styles.statusPill,
+              {
+                backgroundColor: theme.bgGlass,
+                borderColor: theme.borderSubtle,
+              },
+            ]}
+          >
             <View
               style={[
                 styles.statusDot,
                 {
                   backgroundColor: !isOnline
-                    ? '#F59E0B'
+                    ? '#D97706'
                     : usingCachedSnapshot
-                      ? '#F59E0B'
-                      : '#10B981',
+                      ? '#D97706'
+                      : '#059669',
                 },
               ]}
             />
-            <Text style={styles.statusText}>
+            <Text style={[styles.statusText, { color: theme.textSecondary }]}>
               {!isOnline
                 ? usingCachedSnapshot && cachedIsStale
-                  ? 'OFFLINE • STALE CACHE (>24H)'
-                  : 'OFFLINE • CACHED VIEW'
+                  ? 'Offline · Stale cache (>24h)'
+                  : 'Offline · Cached map data'
                 : usingCachedSnapshot
-                  ? `${cachedIsStale ? 'STALE CACHE' : 'CACHED'} ${cachedAt ? new Date(cachedAt).toLocaleTimeString() : ''}`
+                  ? `Cached ${cachedAt ? new Date(cachedAt).toLocaleTimeString() : ''}`
                   : intelligence
-                    ? `${intelligence.coverage.cityName} • OSM ${intelligence.freshness.osmCacheStatus}`
-                    : 'Loading Night Intelligence...'}
+                    ? `${intelligence.coverage.cityName} · ${intelligence.markers.length} map points`
+                    : 'Loading safety map...'}
             </Text>
           </View>
           {loadingLayers && (
-            <ActivityIndicator size="small" color={NIGHT_THEME.accentSky} />
+            <ActivityIndicator size="small" color={theme.accentPrimary} />
           )}
         </View>
 
@@ -782,58 +828,146 @@ export function NightIntelligenceMapScreen({
           contentContainerStyle={styles.topChips}
         >
           <Pressable
-            style={styles.pillBtn}
+            style={[
+              styles.pillBtn,
+              {
+                backgroundColor: theme.bgGlass,
+                borderColor: theme.borderStrong,
+              },
+            ]}
+            onPress={() => setShowLayers(true)}
+          >
+            <Text style={[styles.pillBtnText, { color: theme.textPrimary }]}>
+              Layers ({Object.values(layerPreferences).filter(Boolean).length}/9)
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[
+              styles.pillBtn,
+              {
+                backgroundColor: theme.bgGlass,
+                borderColor: theme.borderStrong,
+              },
+            ]}
             onPress={() => setShowFilters(true)}
           >
-            <Text style={styles.pillBtnText}>
+            <Text style={[styles.pillBtnText, { color: theme.textPrimary }]}>
               Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
             </Text>
           </Pressable>
           <Pressable
-            style={styles.pillBtn}
-            onPress={() => setShowLayers(true)}
+            style={[
+              styles.pillBtn,
+              {
+                backgroundColor: '#ECFDF5',
+                borderColor: '#6EE7B7',
+              },
+            ]}
+            onPress={() => void handleOpenSafeHavens(false)}
           >
-            <Text style={styles.pillBtnText}>
-              Layers ({filters.layers.length}/8)
+            <Text style={[styles.pillBtnText, { color: '#065F46' }]}>
+              Safe Havens
             </Text>
           </Pressable>
           <Pressable
-            style={[styles.pillBtn, styles.havenPill]}
-            onPress={() => void handleOpenSafeHavens(false)}
-          >
-            <Text style={styles.pillBtnText}>Safe Havens</Text>
-          </Pressable>
-          <Pressable
-            style={styles.pillBtn}
+            style={[
+              styles.pillBtn,
+              {
+                backgroundColor: theme.bgGlass,
+                borderColor: theme.borderStrong,
+              },
+            ]}
             onPress={() => void handleOpenInsights()}
           >
-            <Text style={styles.pillBtnText}>Insights</Text>
+            <Text style={[styles.pillBtnText, { color: theme.textPrimary }]}>
+              Insights
+            </Text>
           </Pressable>
         </ScrollView>
       </SafeAreaView>
 
-      {/* Floating Right Rail: Zoom, GPS, Report */}
-      <View style={styles.rightRail} pointerEvents="box-none">
+      {/* Floating Right Rail: Theme Toggle, Layers, Zoom, GPS, Report */}
+      <View
+        style={[
+          styles.rightRail,
+          {
+            bottom:
+              insets.bottom + (tappedPoint && !selectedMarker ? 156 : 82),
+          },
+        ]}
+        pointerEvents="box-none"
+      >
         <Pressable
-          style={styles.railBtn}
+          style={[
+            styles.railBtn,
+            {
+              backgroundColor: theme.bgGlass,
+              borderColor:
+                mapTheme === 'night' ? theme.accentSky : theme.borderStrong,
+            },
+          ]}
+          onPress={toggleMapTheme}
+          accessibilityLabel={
+            mapTheme === 'night' ? 'Switch to Light Map' : 'Switch to Night Map'
+          }
+        >
+          <ThemeToggleIcon mode={mapTheme} size={18} color={theme.textPrimary} />
+        </Pressable>
+        <Pressable
+          style={[
+            styles.railBtn,
+            {
+              backgroundColor: theme.bgGlass,
+              borderColor: theme.borderStrong,
+            },
+          ]}
+          onPress={() => setShowLayers(true)}
+          accessibilityLabel="Toggle map layers"
+        >
+          <LayersStackIcon size={18} color={theme.textPrimary} />
+        </Pressable>
+        <Pressable
+          style={[
+            styles.railBtn,
+            {
+              backgroundColor: theme.bgGlass,
+              borderColor: theme.borderStrong,
+            },
+          ]}
           onPress={() => handleZoomStep(1)}
           accessibilityLabel="Zoom in"
         >
-          <Text style={styles.railBtnText}>+</Text>
+          <Text style={[styles.railBtnText, { color: theme.textPrimary }]}>
+            +
+          </Text>
         </Pressable>
         <Pressable
-          style={styles.railBtn}
+          style={[
+            styles.railBtn,
+            {
+              backgroundColor: theme.bgGlass,
+              borderColor: theme.borderStrong,
+            },
+          ]}
           onPress={() => handleZoomStep(-1)}
           accessibilityLabel="Zoom out"
         >
-          <Text style={styles.railBtnText}>-</Text>
+          <Text style={[styles.railBtnText, { color: theme.textPrimary }]}>
+            -
+          </Text>
         </Pressable>
         <Pressable
-          style={styles.railBtn}
+          style={[
+            styles.railBtn,
+            {
+              backgroundColor: theme.bgGlass,
+              borderColor: theme.borderStrong,
+            },
+          ]}
           onPress={() => void refreshUserLocation(true)}
           accessibilityLabel="Center on current location"
         >
-          <Text style={styles.railSmallText}>GPS</Text>
+          <CompassRecenterIcon size={18} color={theme.accentPrimary} />
         </Pressable>
         <Pressable
           style={[styles.railBtn, styles.reportRailBtn]}
@@ -848,19 +982,36 @@ export function NightIntelligenceMapScreen({
       </View>
 
       {/* Bottom Legend & Coordinate Inspector */}
-      <View style={styles.bottomDock} pointerEvents="box-none">
+      <View
+        style={[
+          styles.bottomDock,
+          { bottom: Math.max(12, insets.bottom + 10) },
+        ]}
+        pointerEvents="box-none"
+      >
         {tappedPoint && !selectedMarker && (
-          <View style={styles.coordCard}>
+          <View
+            style={[
+              styles.coordCard,
+              {
+                backgroundColor: theme.bgGlass,
+                borderColor: theme.borderStrong,
+              },
+            ]}
+          >
             <View style={{ flex: 1 }}>
-              <Text style={styles.coordTitle}>
+              <Text style={[styles.coordTitle, { color: theme.textPrimary }]}>
                 {tappedPoint.label ?? 'Selected Map Point'}
               </Text>
-              <Text style={styles.coordSub}>
-                {tappedPoint.lat.toFixed(6)}, {tappedPoint.lon.toFixed(6)}
+              <Text style={[styles.coordSub, { color: theme.accentPrimary }]}>
+                {tappedPoint.lat.toFixed(5)}, {tappedPoint.lon.toFixed(5)}
               </Text>
             </View>
             <Pressable
-              style={styles.coordAction}
+              style={[
+                styles.coordAction,
+                { backgroundColor: theme.accentPrimary },
+              ]}
               onPress={() =>
                 void handleNavigateSafeRoute(
                   tappedPoint.lat,
@@ -869,10 +1020,18 @@ export function NightIntelligenceMapScreen({
                 )
               }
             >
-              <Text style={styles.coordActionText}>Safe Route</Text>
+              <Text style={[styles.coordActionText, { color: theme.onPrimary }]}>
+                Safe Route
+              </Text>
             </Pressable>
             <Pressable
-              style={styles.coordActionSecondary}
+              style={[
+                styles.coordActionSecondary,
+                {
+                  backgroundColor: theme.bgCardElevated,
+                  borderColor: theme.borderSubtle,
+                },
+              ]}
               onPress={() => {
                 setReportCoords({
                   lat: tappedPoint.lat,
@@ -881,49 +1040,106 @@ export function NightIntelligenceMapScreen({
                 setShowReportModal(true);
               }}
             >
-              <Text style={styles.coordActionSecText}>Report</Text>
+              <Text
+                style={[styles.coordActionSecText, { color: theme.textPrimary }]}
+              >
+                Report
+              </Text>
             </Pressable>
             <Pressable
               style={styles.coordDismiss}
               onPress={() => setTappedPoint(null)}
             >
-              <Text style={styles.coordDismissText}>X</Text>
+              <Text style={[styles.coordDismissText, { color: theme.textMuted }]}>
+                X
+              </Text>
             </Pressable>
           </View>
         )}
 
         <Pressable
-          style={styles.legendBar}
+          style={[
+            styles.legendBar,
+            {
+              backgroundColor: theme.bgGlass,
+              borderColor: theme.borderSubtle,
+            },
+          ]}
           onPress={() => setShowLayers(true)}
         >
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <View style={styles.legendRow}>
-              {filters.layers.map((layerKey) => {
-                const meta = NIGHT_LAYER_META[layerKey];
-                return (
-                  <View key={layerKey} style={styles.legendChip}>
-                    <View
-                      style={[
-                        styles.legendSwatch,
-                        { backgroundColor: meta.color },
-                      ]}
-                    />
-                    <Text style={styles.legendLabel}>{meta.shortLabel}</Text>
-                  </View>
-                );
-              })}
-              {intelligence &&
-                !intelligence.layers.nightActivityHeatmap.available && (
-                  <Text style={styles.unavailableTag}>
-                    • Live Crowd: Unavailable
-                  </Text>
-                )}
+              <View style={styles.legendChip}>
+                <View style={[styles.legendSwatch, { backgroundColor: '#DC2626' }]} />
+                <Text style={[styles.legendLabel, { color: theme.textSecondary }]}>
+                  High Risk
+                </Text>
+              </View>
+              <View style={styles.legendChip}>
+                <View style={[styles.legendSwatch, { backgroundColor: '#D97706' }]} />
+                <Text style={[styles.legendLabel, { color: theme.textSecondary }]}>
+                  Moderate
+                </Text>
+              </View>
+              <View style={styles.legendChip}>
+                <View style={[styles.legendSwatch, { backgroundColor: '#059669' }]} />
+                <Text style={[styles.legendLabel, { color: theme.textSecondary }]}>
+                  Positive Support
+                </Text>
+              </View>
+              <View style={styles.legendChip}>
+                <View style={[styles.legendSwatch, { backgroundColor: '#64748B' }]} />
+                <Text style={[styles.legendLabel, { color: theme.textSecondary }]}>
+                  Unknown Data
+                </Text>
+              </View>
+              {resolveNightLayersFromPreferences(layerPreferences)
+                .filter((l) => l === 'EMERGENCY_FACILITIES' || l === 'SAFE_HAVEN_POINTS' || l === 'PUBLIC_TRANSPORT_POINTS')
+                .map((layerKey: NightLayerKey) => {
+                  const meta = NIGHT_LAYER_META[layerKey];
+                  return (
+                    <View key={layerKey} style={styles.legendChip}>
+                      <View
+                        style={[
+                          styles.legendSwatch,
+                          { backgroundColor: meta.color },
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.legendLabel,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        {meta.shortLabel}
+                      </Text>
+                    </View>
+                  );
+                })}
             </View>
           </ScrollView>
         </Pressable>
       </View>
 
       {/* Bottom Sheets & Modals */}
+      <MapLayerControlSheet
+        visible={showLayers}
+        mapTheme={mapTheme}
+        preferences={layerPreferences}
+        counts={markerCountsByCategory}
+        onToggleCategory={toggleLayerPreference}
+        onToggleMapTheme={toggleMapTheme}
+        onResetAll={resetLayerPreferences}
+        onClearAll={clearAllFilterLayers}
+        onClose={() => setShowLayers(false)}
+      />
+
+      <SafetyZoneDetailSheet
+        zone={selectedSafetyZone}
+        mapTheme={mapTheme}
+        onClose={() => setSelectedSafetyZone(null)}
+      />
+
       <NightFilterSheet
         visible={showFilters}
         filters={filters}
@@ -931,17 +1147,10 @@ export function NightIntelligenceMapScreen({
         onClose={() => setShowFilters(false)}
       />
 
-      <NightLayerLegendSheet
-        visible={showLayers}
-        enabledLayers={filters.layers}
-        intelligence={intelligence}
-        onToggleLayer={handleToggleLayer}
-        onClose={() => setShowLayers(false)}
-      />
-
       <MarkerDetailSheet
         marker={selectedMarker}
         distanceMeters={selectedMarkerDistance}
+        mapTheme={mapTheme}
         onClose={() => setSelectedMarker(null)}
         onNavigateSafeRoute={(lat, lon, label) =>
           void handleNavigateSafeRoute(lat, lon, label)
@@ -998,13 +1207,8 @@ export function NightIntelligenceMapScreen({
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: NIGHT_THEME.bgDeep,
-  },
-  map: {
-    flex: 1,
-  },
+  container: { flex: 1 },
+  map: { flex: 1 },
   topOverlay: {
     position: 'absolute',
     top: 0,
@@ -1019,64 +1223,44 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   backBtn: {
-    backgroundColor: NIGHT_THEME.bgGlass,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: NIGHT_THEME.borderSubtle,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-  },
-  backBtnText: {
-    color: NIGHT_THEME.textPrimary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  searchInput: {
-    flex: 1,
-    backgroundColor: NIGHT_THEME.bgGlass,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: NIGHT_THEME.borderStrong,
-    color: NIGHT_THEME.textPrimary,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 13,
-  },
-  searchGoBtn: {
-    backgroundColor: NIGHT_THEME.accentSky,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  searchGoText: {
-    color: NIGHT_THEME.bgDeep,
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  searchDropdown: {
-    backgroundColor: NIGHT_THEME.bgSurface,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: NIGHT_THEME.borderStrong,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  backBtnText: { fontSize: 13, fontWeight: '700' },
+  searchInput: {
+    flex: 1,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    minHeight: 44,
+  },
+  searchGoBtn: {
+    borderRadius: 12,
+    paddingHorizontal: 15,
+    paddingVertical: 11,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  searchGoText: { fontWeight: '700', fontSize: 13 },
+  searchDropdown: {
+    borderRadius: 14,
+    borderWidth: 1,
     marginTop: 6,
     overflow: 'hidden',
   },
   searchHit: {
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: NIGHT_THEME.borderSubtle,
   },
-  searchHitTitle: {
-    color: NIGHT_THEME.textPrimary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  searchHitSub: {
-    color: NIGHT_THEME.textMuted,
-    fontSize: 11,
-    marginTop: 2,
-  },
+  searchHitTitle: { fontSize: 13, fontWeight: '600' },
+  searchHitSub: { fontSize: 11, marginTop: 2 },
   statusStrip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1087,171 +1271,100 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: NIGHT_THEME.bgGlass,
-    borderRadius: 12,
+    borderRadius: 999,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderWidth: 1,
-    borderColor: NIGHT_THEME.borderSubtle,
   },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  statusText: {
-    color: NIGHT_THEME.textSecondary,
-    fontSize: 11,
-    fontWeight: '600',
-  },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  statusText: { fontSize: 11, fontWeight: '600' },
   topChips: {
     flexDirection: 'row',
     gap: 8,
     paddingVertical: 8,
   },
   pillBtn: {
-    backgroundColor: NIGHT_THEME.bgGlass,
-    borderRadius: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    borderRadius: 999,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     borderWidth: 1,
-    borderColor: NIGHT_THEME.borderStrong,
+    minHeight: 36,
+    justifyContent: 'center',
   },
-  havenPill: {
-    borderColor: 'rgba(16, 185, 129, 0.5)',
-    backgroundColor: 'rgba(6, 78, 59, 0.85)',
-  },
-  pillBtnText: {
-    color: NIGHT_THEME.textPrimary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
+  pillBtnText: { fontSize: 12, fontWeight: '700' },
   rightRail: {
     position: 'absolute',
     right: 12,
-    bottom: 118,
+    bottom: 100,
     gap: 8,
   },
   railBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: NIGHT_THEME.bgGlass,
+    width: 46,
+    height: 46,
+    borderRadius: 13,
     borderWidth: 1,
-    borderColor: NIGHT_THEME.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+    elevation: 3,
   },
-  railBtnText: {
-    color: NIGHT_THEME.textPrimary,
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  railSmallText: {
-    color: NIGHT_THEME.accentSky,
-    fontSize: 11,
-    fontWeight: '800',
-  },
+  railBtnText: { fontSize: 18, fontWeight: '700' },
   reportRailBtn: {
-    backgroundColor: 'rgba(245, 158, 11, 0.22)',
-    borderColor: NIGHT_THEME.amber,
+    backgroundColor: '#FFFBEB',
+    borderColor: '#D97706',
   },
-  reportRailText: {
-    color: '#FCD34D',
-    fontSize: 11,
-    fontWeight: '800',
-  },
+  reportRailText: { color: '#B45309', fontSize: 11, fontWeight: '800' },
   bottomDock: {
     position: 'absolute',
     left: 12,
     right: 12,
-    bottom: 16,
+    bottom: 14,
     gap: 8,
   },
   coordCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: NIGHT_THEME.bgGlass,
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 10,
     borderWidth: 1,
-    borderColor: NIGHT_THEME.borderStrong,
   },
-  coordTitle: {
-    color: NIGHT_THEME.textPrimary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  coordSub: {
-    color: NIGHT_THEME.accentCyan,
-    fontSize: 11,
-    marginTop: 2,
-  },
+  coordTitle: { fontSize: 12, fontWeight: '700' },
+  coordSub: { fontSize: 11, marginTop: 2, fontWeight: '600' },
   coordAction: {
-    backgroundColor: NIGHT_THEME.accentSky,
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 7,
+    borderRadius: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    minHeight: 38,
+    justifyContent: 'center',
   },
-  coordActionText: {
-    color: NIGHT_THEME.bgDeep,
-    fontSize: 11,
-    fontWeight: '700',
-  },
+  coordActionText: { fontSize: 11, fontWeight: '700' },
   coordActionSecondary: {
-    backgroundColor: NIGHT_THEME.bgCardElevated,
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 7,
-    borderWidth: 1,
-    borderColor: NIGHT_THEME.borderSubtle,
-  },
-  coordActionSecText: {
-    color: NIGHT_THEME.textPrimary,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  coordDismiss: {
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-  },
-  coordDismissText: {
-    color: NIGHT_THEME.textMuted,
-    fontWeight: '700',
-    fontSize: 12,
-  },
-  legendBar: {
-    backgroundColor: NIGHT_THEME.bgGlass,
-    borderRadius: 12,
+    borderRadius: 9,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: NIGHT_THEME.borderSubtle,
+    minHeight: 38,
+    justifyContent: 'center',
+  },
+  coordActionSecText: { fontSize: 11, fontWeight: '600' },
+  coordDismiss: { paddingHorizontal: 8, paddingVertical: 6 },
+  coordDismissText: { fontWeight: '700', fontSize: 12 },
+  legendBar: {
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderWidth: 1,
   },
   legendRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
   },
-  legendChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  legendSwatch: {
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-  },
-  legendLabel: {
-    color: NIGHT_THEME.textSecondary,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  unavailableTag: {
-    color: '#FBBF24',
-    fontSize: 11,
-    fontWeight: '600',
-  },
+  legendChip: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  legendSwatch: { width: 9, height: 9, borderRadius: 5 },
+  legendLabel: { fontSize: 11, fontWeight: '600' },
 });

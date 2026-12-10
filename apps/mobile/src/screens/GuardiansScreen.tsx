@@ -4,6 +4,8 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   StyleSheet,
   Switch,
@@ -11,6 +13,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   createGuardian,
   deleteGuardian,
@@ -19,11 +22,13 @@ import {
   listGuardians,
   updateEscalationConfig,
 } from '../api/users';
+import { LIGHT_UI_THEME } from '../theme/noctowlTheme';
 import type { RootStackParamList } from '../../App';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Guardians'>;
 
 export function GuardiansScreen({}: Props): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const [guardians, setGuardians] = useState<GuardianItem[]>([]);
   const [name, setName] = useState<string>('');
   const [phone, setPhone] = useState<string>('');
@@ -124,10 +129,18 @@ export function GuardiansScreen({}: Props): React.JSX.Element {
   };
 
   return (
-    <FlatList
+    <KeyboardAvoidingView
       style={styles.container}
-      contentContainerStyle={styles.content}
-      data={guardians}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <FlatList
+        style={styles.container}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(36, insets.bottom + 18) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        data={guardians}
       keyExtractor={(item) => item.id}
       ListHeaderComponent={
         <View style={styles.headerSection}>
@@ -202,7 +215,8 @@ export function GuardiansScreen({}: Props): React.JSX.Element {
               <Switch
                 value={pushEnabled}
                 onValueChange={setPushEnabled}
-                thumbColor={pushEnabled ? '#38BDF8' : '#64748B'}
+                trackColor={{ false: '#CBD5E1', true: LIGHT_UI_THEME.accentPrimary }}
+                thumbColor="#FFFFFF"
               />
             </View>
 
@@ -214,7 +228,8 @@ export function GuardiansScreen({}: Props): React.JSX.Element {
               <Switch
                 value={smsEnabled}
                 onValueChange={setSmsEnabled}
-                thumbColor={smsEnabled ? '#38BDF8' : '#64748B'}
+                trackColor={{ false: '#CBD5E1', true: LIGHT_UI_THEME.accentPrimary }}
+                thumbColor="#FFFFFF"
               />
             </View>
 
@@ -238,7 +253,8 @@ export function GuardiansScreen({}: Props): React.JSX.Element {
               <Switch
                 value={callEnabled}
                 onValueChange={setCallEnabled}
-                thumbColor={callEnabled ? '#38BDF8' : '#64748B'}
+                trackColor={{ false: '#CBD5E1', true: LIGHT_UI_THEME.accentPrimary }}
+                thumbColor="#FFFFFF"
               />
             </View>
 
@@ -260,7 +276,7 @@ export function GuardiansScreen({}: Props): React.JSX.Element {
               disabled={savingConfig}
             >
               {savingConfig ? (
-                <ActivityIndicator color="#0F172A" />
+                <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.saveButtonText}>Save Ladder Settings</Text>
               )}
@@ -269,72 +285,74 @@ export function GuardiansScreen({}: Props): React.JSX.Element {
         </View>
       }
     />
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    backgroundColor: LIGHT_UI_THEME.bgCanvas,
   },
   content: {
     padding: 18,
-    paddingBottom: 40,
   },
   headerSection: {
     marginBottom: 16,
   },
   title: {
-    color: '#F8FAFC',
+    color: LIGHT_UI_THEME.textPrimary,
     fontSize: 22,
     fontWeight: '800',
     marginBottom: 6,
   },
   subtitle: {
-    color: '#94A3B8',
+    color: LIGHT_UI_THEME.textSecondary,
     fontSize: 13,
     lineHeight: 18,
     marginBottom: 20,
   },
   card: {
-    backgroundColor: '#1E293B',
-    borderColor: '#334155',
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderColor: LIGHT_UI_THEME.borderSubtle,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 16,
     marginBottom: 20,
     gap: 12,
   },
   cardTitle: {
-    color: '#F8FAFC',
+    color: LIGHT_UI_THEME.textPrimary,
     fontSize: 16,
     fontWeight: '700',
     marginBottom: 4,
   },
   input: {
-    backgroundColor: '#0F172A',
-    borderColor: '#334155',
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    borderColor: LIGHT_UI_THEME.borderStrong,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: '#F8FAFC',
+    paddingVertical: 11,
+    color: LIGHT_UI_THEME.textPrimary,
     fontSize: 14,
+    minHeight: 46,
   },
   addButton: {
-    backgroundColor: '#38BDF8',
-    borderRadius: 8,
-    paddingVertical: 12,
+    backgroundColor: LIGHT_UI_THEME.accentPrimary,
+    borderRadius: 12,
+    minHeight: 46,
+    justifyContent: 'center',
     alignItems: 'center',
     marginTop: 4,
   },
   addButtonText: {
-    color: '#0F172A',
-    fontWeight: '800',
+    color: '#FFFFFF',
+    fontWeight: '700',
     fontSize: 14,
   },
   sectionHeader: {
-    color: '#E2E8F0',
+    color: LIGHT_UI_THEME.textPrimary,
     fontSize: 16,
     fontWeight: '700',
     marginBottom: 8,
@@ -343,38 +361,44 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#1E293B',
-    borderRadius: 10,
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderRadius: 14,
     padding: 14,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: LIGHT_UI_THEME.borderSubtle,
+    gap: 10,
   },
   guardianInfo: {
+    flex: 1,
     gap: 4,
   },
   guardianName: {
-    color: '#F8FAFC',
+    color: LIGHT_UI_THEME.textPrimary,
     fontSize: 15,
     fontWeight: '700',
   },
   guardianPhone: {
-    color: '#94A3B8',
+    color: LIGHT_UI_THEME.textSecondary,
     fontSize: 13,
   },
   guardianPriority: {
-    color: '#38BDF8',
+    color: LIGHT_UI_THEME.accentPrimary,
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   deleteButton: {
-    backgroundColor: '#334155',
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+    borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 6,
+    minHeight: 38,
+    justifyContent: 'center',
+    borderRadius: 8,
   },
   deleteButtonText: {
-    color: '#F87171',
+    color: LIGHT_UI_THEME.accentDanger,
     fontWeight: '700',
     fontSize: 12,
   },
@@ -387,19 +411,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#334155',
+    borderBottomColor: LIGHT_UI_THEME.borderSubtle,
   },
   toggleText: {
     flex: 1,
     paddingRight: 12,
   },
   toggleLabel: {
-    color: '#F8FAFC',
+    color: LIGHT_UI_THEME.textPrimary,
     fontSize: 14,
     fontWeight: '600',
   },
   toggleDesc: {
-    color: '#94A3B8',
+    color: LIGHT_UI_THEME.textMuted,
     fontSize: 12,
   },
   delayRow: {
@@ -409,31 +433,33 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   delayLabel: {
-    color: '#CBD5E1',
+    color: LIGHT_UI_THEME.textSecondary,
     fontSize: 13,
   },
   delayInput: {
-    backgroundColor: '#0F172A',
-    borderColor: '#334155',
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    borderColor: LIGHT_UI_THEME.borderStrong,
     borderWidth: 1,
-    borderRadius: 6,
+    borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    color: '#F8FAFC',
+    color: LIGHT_UI_THEME.textPrimary,
     fontSize: 13,
     width: 80,
+    minHeight: 40,
     textAlign: 'center',
   },
   saveButton: {
-    backgroundColor: '#22C55E',
-    borderRadius: 8,
-    paddingVertical: 12,
+    backgroundColor: LIGHT_UI_THEME.accentEmerald,
+    borderRadius: 12,
+    minHeight: 48,
+    justifyContent: 'center',
     alignItems: 'center',
     marginTop: 10,
   },
   saveButtonText: {
-    color: '#0F172A',
-    fontWeight: '800',
+    color: '#FFFFFF',
+    fontWeight: '700',
     fontSize: 14,
   },
 });

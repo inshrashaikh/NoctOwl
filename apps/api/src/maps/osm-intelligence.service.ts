@@ -72,12 +72,14 @@ export class OsmIntelligenceService {
     });
 
     if (cacheEntry && cacheEntry.expiresAt > now && cacheEntry.status === 'OK') {
-      const features = await this.queryCachedFeatures(bbox);
-      return {
-        features,
-        cacheStatus: 'HIT',
-        lastSyncedAt: cacheEntry.fetchedAt.toISOString(),
-      };
+      const features = await this.queryCachedFeatures(bbox, now);
+      if (features.length > 0 || cacheEntry.featureCount > 0) {
+        return {
+          features,
+          cacheStatus: 'HIT',
+          lastSyncedAt: cacheEntry.fetchedAt.toISOString(),
+        };
+      }
     }
 
     if (
@@ -102,6 +104,17 @@ export class OsmIntelligenceService {
         cacheStatus: stale.length > 0 ? 'STALE_FALLBACK' : 'UNAVAILABLE',
         lastSyncedAt: cacheEntry?.fetchedAt.toISOString() ?? null,
       };
+    }
+
+    if (!cacheEntry) {
+      const localExtract = await this.queryCachedFeatures(bbox, now);
+      if (localExtract.length >= 3) {
+        return {
+          features: localExtract,
+          cacheStatus: 'HIT',
+          lastSyncedAt: localExtract[0].collectedAt.toISOString(),
+        };
+      }
     }
 
     await this.redis.set(OVERPASS_RATE_LIMIT_KEY, '1', 3);
@@ -167,6 +180,34 @@ export class OsmIntelligenceService {
       upsertedCount += 1;
     }
 
+    if (upsertedCount === 0) {
+      await this.prisma.overpassBboxCache.upsert({
+        where: { bboxKey },
+        update: {
+          status: 'UNAVAILABLE',
+          errorMessage: 'Overpass returned zero elements for bbox',
+          featureCount: 0,
+          fetchedAt: now,
+          expiresAt: new Date(now.getTime() + OVERPASS_FAILURE_COOLDOWN_MS),
+        },
+        create: {
+          bboxKey,
+          layerKey: 'ALL_NIGHT_INFRA',
+          featureCount: 0,
+          status: 'UNAVAILABLE',
+          errorMessage: 'Overpass returned zero elements for bbox',
+          fetchedAt: now,
+          expiresAt: new Date(now.getTime() + OVERPASS_FAILURE_COOLDOWN_MS),
+        },
+      });
+      const stale = await this.queryCachedFeatures(bbox);
+      return {
+        features: stale,
+        cacheStatus: stale.length > 0 ? 'STALE_FALLBACK' : 'UNAVAILABLE',
+        lastSyncedAt: cacheEntry?.fetchedAt.toISOString() ?? null,
+      };
+    }
+
     await this.prisma.overpassBboxCache.upsert({
       where: { bboxKey },
       update: {
@@ -186,7 +227,7 @@ export class OsmIntelligenceService {
       },
     });
 
-    const features = await this.queryCachedFeatures(bbox);
+    const features = await this.queryCachedFeatures(bbox, now);
     return {
       features,
       cacheStatus: 'FRESH',
@@ -326,13 +367,16 @@ export class OsmIntelligenceService {
 
   private async queryCachedFeatures(
     bbox: IntelligenceBoundingBox,
+    now?: Date,
   ): Promise<CachedMapFeature[]> {
     return this.prisma.cachedMapFeature.findMany({
       where: {
         lat: { gte: bbox.minLat, lte: bbox.maxLat },
         lon: { gte: bbox.minLon, lte: bbox.maxLon },
+        ...(now ? { expiresAt: { gt: now } } : {}),
       },
-      take: 400,
+      orderBy: [{ isAssistancePartner: 'desc' }, { category: 'asc' }],
+      take: 800,
     });
   }
 

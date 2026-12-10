@@ -588,7 +588,7 @@ export function SafetyCommandDeck({
           onPress={onRunSimulation}
           accessibilityRole="button"
         >
-          <Text style={[styles.copilotEyebrow, { color: '#FCD34D' }]}>
+          <Text style={[styles.copilotEyebrow, { color: '#B45309' }]}>
             DRY RUN
           </Text>
           <Text style={styles.copilotTitle}>What-If Drill</Text>
@@ -703,10 +703,10 @@ const styles = StyleSheet.create({
     color: BOT_THEME.cyan,
   },
   cellValueGreen: {
-    color: '#6EE7B7',
+    color: '#047857',
   },
   cellValueAmber: {
-    color: '#FCD34D',
+    color: '#B45309',
   },
   cellValueMuted: {
     color: BOT_THEME.textSecondary,
@@ -743,23 +743,23 @@ const styles = StyleSheet.create({
   },
   cardJourney: {
     borderColor: BOT_THEME.borderCyan,
-    backgroundColor: '#0A1A38',
+    backgroundColor: '#ECFEFF',
   },
   cardViolet: {
     borderColor: BOT_THEME.borderViolet,
-    backgroundColor: '#101738',
+    backgroundColor: '#EEF2FF',
   },
   cardEmerald: {
     borderColor: BOT_THEME.borderEmerald,
-    backgroundColor: '#082424',
+    backgroundColor: '#ECFDF5',
   },
   cardAmber: {
     borderColor: BOT_THEME.borderAmber,
-    backgroundColor: '#1C1612',
+    backgroundColor: '#FFFBEB',
   },
   cardDanger: {
     borderColor: BOT_THEME.borderDanger,
-    backgroundColor: '#24101A',
+    backgroundColor: '#FEF2F2',
   },
   cardTopRow: {
     flexDirection: 'row',
@@ -847,37 +847,37 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(129, 140, 248, 0.14)',
   },
   badgeTextViolet: {
-    color: '#A5B4FC',
+    color: '#4338CA',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
   badgeEmerald: {
     borderColor: BOT_THEME.borderEmerald,
-    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    backgroundColor: '#ECFDF5',
   },
   badgeTextEmerald: {
-    color: '#6EE7B7',
+    color: '#047857',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
   badgeAmber: {
     borderColor: BOT_THEME.borderAmber,
-    backgroundColor: 'rgba(245, 158, 11, 0.15)',
+    backgroundColor: '#FFFBEB',
   },
   badgeTextAmber: {
-    color: '#FCD34D',
+    color: '#B45309',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
   badgeDanger: {
     borderColor: BOT_THEME.borderDanger,
-    backgroundColor: 'rgba(239, 68, 68, 0.18)',
+    backgroundColor: '#FEF2F2',
   },
   badgeTextDanger: {
-    color: '#FCA5A5',
+    color: '#B91C1C',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.5,
@@ -894,7 +894,7 @@ const styles = StyleSheet.create({
   },
   riskCard: {
     borderRadius: 14,
-    backgroundColor: '#0A132B',
+    backgroundColor: '#EEF2FF',
     borderWidth: 1,
     borderColor: BOT_THEME.borderViolet,
     paddingHorizontal: 11,
@@ -989,10 +989,12 @@ const styles = StyleSheet.create({
   },
   copilotRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   copilotChip: {
-    flex: 1,
+    flexGrow: 1,
+    minWidth: '45%',
     borderRadius: 12,
     borderWidth: 1,
     borderColor: BOT_THEME.borderBlue,
@@ -1002,7 +1004,7 @@ const styles = StyleSheet.create({
   },
   copilotChipSim: {
     borderColor: BOT_THEME.borderAmber,
-    backgroundColor: '#1C1612',
+    backgroundColor: '#FFFBEB',
   },
   copilotEyebrow: {
     color: BOT_THEME.cyan,

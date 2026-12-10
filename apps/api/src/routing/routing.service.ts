@@ -235,6 +235,41 @@ export class RoutingService {
     };
   }
 
+  async replanRouteFromPosition(
+    tripId: string,
+    userId: string,
+    currentLat: number,
+    currentLon: number,
+    selectedKind?: RouteAlternativeKind,
+  ): Promise<SafeRouteResult> {
+    const result = await this.calculateSafeRoute(
+      tripId,
+      userId,
+      { startLat: currentLat, startLon: currentLon },
+      { preserveTripOrigin: true },
+    );
+
+    const chosen =
+      (selectedKind
+        ? result.alternatives.find((a) => a.kind === selectedKind)
+        : undefined) ?? result.recommended;
+
+    if (chosen && chosen !== result.recommended) {
+      await this.selectRouteAlternative(
+        tripId,
+        userId,
+        chosen.legs,
+        chosen.routeSummary,
+      );
+      return {
+        ...result,
+        recommended: chosen,
+      };
+    }
+
+    return result;
+  }
+
   async calculateSafeRoute(
     param1: string,
     param2: string,
@@ -243,6 +278,9 @@ export class RoutingService {
       startLon?: number;
       endLat?: number;
       endLon?: number;
+    },
+    options?: {
+      preserveTripOrigin?: boolean;
     },
   ): Promise<SafeRouteResult> {
     let trip = await this.prisma.trip.findUnique({ where: { id: param1 } });
@@ -267,11 +305,14 @@ export class RoutingService {
     const hasEndOverride =
       routeCoords?.endLat !== undefined && routeCoords?.endLon !== undefined;
 
-    if (hasStartOverride || hasEndOverride) {
+    if (
+      (hasStartOverride && !options?.preserveTripOrigin) ||
+      hasEndOverride
+    ) {
       trip = await this.prisma.trip.update({
         where: { id: tripId },
         data: {
-          ...(hasStartOverride
+          ...(hasStartOverride && !options?.preserveTripOrigin
             ? {
                 startLat: routeCoords!.startLat,
                 startLon: routeCoords!.startLon,
@@ -287,6 +328,9 @@ export class RoutingService {
       });
     }
 
+    const originLat = hasStartOverride ? routeCoords!.startLat! : trip.startLat;
+    const originLon = hasStartOverride ? routeCoords!.startLon! : trip.startLon;
+
     if (
       trip.status !== TripStatus.PLANNED &&
       trip.status !== TripStatus.ACTIVE
@@ -297,8 +341,8 @@ export class RoutingService {
     }
 
     if (
-      trip.startLat === null ||
-      trip.startLon === null ||
+      originLat === null ||
+      originLon === null ||
       trip.endLat === null ||
       trip.endLon === null
     ) {
@@ -308,8 +352,8 @@ export class RoutingService {
     }
 
     const coverage = evaluateTripCoverage(
-      trip.startLat,
-      trip.startLon,
+      originLat,
+      originLon,
       trip.endLat,
       trip.endLon,
     );
@@ -388,24 +432,24 @@ export class RoutingService {
     try {
       const [recommendedTrip, shortestTrip, balancedTrip] = await Promise.all([
         this.fetchValhallaRoute(
-          trip.startLat,
-          trip.startLon,
+          originLat,
+          originLon,
           trip.endLat,
           trip.endLon,
           costing,
           recommendedCostingOptions,
         ),
         this.fetchValhallaRoute(
-          trip.startLat,
-          trip.startLon,
+          originLat,
+          originLon,
           trip.endLat,
           trip.endLon,
           costing,
           shortestCostingOptions,
         ),
         this.fetchValhallaRoute(
-          trip.startLat,
-          trip.startLon,
+          originLat,
+          originLon,
           trip.endLat,
           trip.endLon,
           costing,
@@ -475,8 +519,8 @@ export class RoutingService {
 
     const [recScore, shortScore, balScore] = await Promise.all([
       this.scoreRouteRisk(
-        trip.startLat,
-        trip.startLon,
+        originLat,
+        originLon,
         trip.endLat,
         trip.endLon,
         trimmedRecommended,
@@ -484,8 +528,8 @@ export class RoutingService {
         coverage.supported,
       ),
       this.scoreRouteRisk(
-        trip.startLat,
-        trip.startLon,
+        originLat,
+        originLon,
         trip.endLat,
         trip.endLon,
         trimmedShortest,
@@ -494,8 +538,8 @@ export class RoutingService {
       ),
       trimmedBalanced
         ? this.scoreRouteRisk(
-            trip.startLat,
-            trip.startLon,
+            originLat,
+            originLon,
             trip.endLat,
             trip.endLon,
             trimmedBalanced,

@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { getProfile } from './src/api/users';
 import { socketClient } from './src/realtime/socketClient';
 import { ContactsScreen } from './src/screens/ContactsScreen';
@@ -17,7 +18,9 @@ import type { RoleModuleKey } from './src/theme/noctowlTheme';
 import { TripDetailScreen } from './src/screens/TripDetailScreen';
 import { TripListScreen } from './src/screens/TripListScreen';
 import { useAuthStore } from './src/store/authStore';
+import { useMapSettingsStore } from './src/store/mapSettingsStore';
 import { startSyncScheduler } from './src/sync/syncScheduler';
+import { LIGHT_UI_THEME } from './src/theme/noctowlTheme';
 
 export type RootStackParamList = {
   Login: undefined;
@@ -41,11 +44,16 @@ export default function App(): React.JSX.Element {
   const onboardingStatus = useAuthStore((state) => state.onboardingStatus);
   const hydrated = useAuthStore((state) => state.hydrated);
   const hydrateFromDb = useAuthStore((state) => state.hydrateFromDb);
+  const hydrateMapSettings = useMapSettingsStore(
+    (state) => state.hydrateMapSettings,
+  );
+  const mapTheme = useMapSettingsStore((state) => state.mapTheme);
   const setProfileMeta = useAuthStore((state) => state.setProfileMeta);
 
   useEffect(() => {
     void hydrateFromDb();
-  }, [hydrateFromDb]);
+    void hydrateMapSettings();
+  }, [hydrateFromDb, hydrateMapSettings]);
 
   useEffect(() => {
     if (!accessToken) {
@@ -75,44 +83,48 @@ export default function App(): React.JSX.Element {
 
   if (!hydrated) {
     return (
-      <View style={styles.loader}>
-        <ActivityIndicator size="large" color="#38BDF8" />
-        <StatusBar style="light" />
-      </View>
+      <SafeAreaProvider>
+        <View style={styles.loader}>
+          <ActivityIndicator size="large" color={LIGHT_UI_THEME.accentPrimary} />
+          <StatusBar style="dark" />
+        </View>
+      </SafeAreaProvider>
     );
   }
 
   return (
-    <NavigationContainer>
-      <StatusBar style="light" />
-      <Stack.Navigator
-        screenOptions={{
-          headerStyle: { backgroundColor: '#0F172A' },
-          headerTintColor: '#F8FAFC',
-          contentStyle: { backgroundColor: '#0F172A' },
-        }}
-      >
-        {accessToken ? (
-          onboardingStatus !== 'COMPLETED' ? (
-            <>
-              <Stack.Screen
-                name="Onboarding"
-                component={OnboardingScreen}
-                options={{ title: 'Safety Profile Setup' }}
-              />
-              <Stack.Screen
-                name="TripList"
-                component={TripListScreen}
-                options={{ title: 'NoctOwl Trips' }}
-              />
-            </>
-          ) : (
-            <>
-              <Stack.Screen
-                name="TripList"
-                component={TripListScreen}
-                options={{ title: 'NoctOwl Trips' }}
-              />
+    <SafeAreaProvider>
+      <NavigationContainer>
+        <StatusBar style={mapTheme === 'night' ? 'light' : 'dark'} />
+        <Stack.Navigator
+          screenOptions={{
+            headerStyle: { backgroundColor: LIGHT_UI_THEME.bgSurface },
+            headerTintColor: LIGHT_UI_THEME.textPrimary,
+            headerShadowVisible: true,
+            contentStyle: { backgroundColor: LIGHT_UI_THEME.bgCanvas },
+          }}
+        >
+          {accessToken ? (
+            onboardingStatus !== 'COMPLETED' ? (
+              <>
+                <Stack.Screen
+                  name="Onboarding"
+                  component={OnboardingScreen}
+                  options={{ title: 'Safety Profile Setup' }}
+                />
+                <Stack.Screen
+                  name="TripList"
+                  component={TripListScreen}
+                  options={{ title: 'NoctOwl', headerShown: false }}
+                />
+              </>
+            ) : (
+              <>
+                <Stack.Screen
+                  name="TripList"
+                  component={TripListScreen}
+                  options={{ title: 'NoctOwl', headerShown: false }}
+                />
               <Stack.Screen
                 name="Onboarding"
                 component={OnboardingScreen}
@@ -162,15 +174,16 @@ export default function App(): React.JSX.Element {
             options={{ headerShown: false }}
           />
         )}
-      </Stack.Navigator>
-    </NavigationContainer>
+        </Stack.Navigator>
+      </NavigationContainer>
+    </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
   loader: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    backgroundColor: LIGHT_UI_THEME.bgCanvas,
     alignItems: 'center',
     justifyContent: 'center',
   },

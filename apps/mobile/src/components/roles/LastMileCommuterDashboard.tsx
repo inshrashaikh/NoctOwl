@@ -629,7 +629,7 @@ const styles = StyleSheet.create({
     borderColor: NOCTOWL_THEME.accentCyan,
   },
   chipText: { color: NOCTOWL_THEME.textSecondary, fontSize: 12, fontWeight: '600' },
-  chipTextActive: { color: '#67E8F9' },
+  chipTextActive: { color: '#0E7490', fontWeight: '700' },
   listGap: { gap: 8 },
   itemBox: {
     backgroundColor: NOCTOWL_THEME.bgSurface,

@@ -1,5 +1,6 @@
 import {
   Camera,
+  CameraRef,
   GeoJSONSource,
   Layer,
   Map as MapLibreMap,
@@ -17,9 +18,15 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { RootStackParamList } from '../../App';
 import {
+  fetchNightIntelligenceLayers,
   fetchSafeHavens,
+  IntelligenceMarkerDto,
+  NightIntelligenceResponseDto,
   SafeHavenItemDto,
+  SafetyZoneFeatureDto,
   searchNightMapPlaces,
 } from '../api/nightIntelligence';
 import {
@@ -27,6 +34,7 @@ import {
   geocodeAddress,
   GeocodeResult,
   getTrip,
+  getTripMarkers,
   getTripTrail,
   RouteDetail,
   safeCheck,
@@ -43,6 +51,15 @@ import {
   SavedPlaceItem,
 } from '../api/users';
 import { extractRouteCoordinates } from '../bot/routeDeviation';
+import {
+  LayersStackIcon,
+  ThemeToggleIcon,
+} from '../components/icons/NavIcons';
+import { MapLayerControlSheet } from '../components/map/MapLayerControlSheet';
+import { SafetyMapLayers } from '../components/map/SafetyMapLayers';
+import { SafetyZoneDetailSheet } from '../components/map/SafetyZoneDetailSheet';
+import { MarkerDetailSheet } from '../components/nightMap/MarkerDetailSheet';
+import { getMapOverlayTheme } from '../components/nightMap/nightMapTheme';
 import { StatusBadge } from '../components/StatusBadge';
 import {
   cacheNightIntelligenceLocally,
@@ -56,19 +73,22 @@ import {
   stopTripTracking,
 } from '../location/trackingService';
 import { socketClient } from '../realtime/socketClient';
-import { TripSummary, useTripStore } from '../store/tripStore';
+import { useMapSettingsStore } from '../store/mapSettingsStore';
+import {
+  MapLocationPoint,
+  TripSummary,
+  useTripStore,
+} from '../store/tripStore';
+import { LIGHT_UI_THEME } from '../theme/noctowlTheme';
 import { flush } from '../sync/syncEngine';
+import { buildCompletedTripSummary } from '../utils/navigationProgress';
+import { getMapStyleForTheme } from '../utils/nightMapStyle';
 import { decodePolyline } from '../utils/polyline';
-import type { RootStackParamList } from '../../App';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'TripDetail'>;
 
 const ShapeSource = GeoJSONSource;
 const LineLayer = Layer;
-
-const MAP_STYLE_URL =
-  process.env.EXPO_PUBLIC_MAP_STYLE_URL ||
-  'https://tiles.openfreemap.org/styles/liberty';
 
 const SAMBHAJINAGAR_CENTER: [number, number] = [75.3433, 19.8762];
 const SAVED_PLACES_CACHE_KEY = 'saved_places:cache';
@@ -118,12 +138,36 @@ export function TripDetailScreen({
 }: Props): React.JSX.Element {
   const { tripId } = route.params;
   const [trip, setTrip] = useState<TripSummary | null>(null);
+  const [recordedTrail, setRecordedTrail] = useState<MapLocationPoint[]>([]);
+  const [cachedRouteDistanceKm, setCachedRouteDistanceKm] = useState<
+    number | null
+  >(null);
+
+  const plannedRouteCoords = useTripStore((state) => state.plannedRouteCoords);
   const activeDeviation = useTripStore((state) => state.activeDeviation);
   const setActiveTrip = useTripStore((state) => state.setActiveTrip);
   const setActiveDeviation = useTripStore((state) => state.setActiveDeviation);
   const setPlannedRouteCoords = useTripStore(
     (state) => state.setPlannedRouteCoords,
   );
+
+  const mapTheme = useMapSettingsStore((s) => s.mapTheme);
+  const toggleMapTheme = useMapSettingsStore((s) => s.toggleMapTheme);
+  const layerPreferences = useMapSettingsStore((s) => s.layerPreferences);
+  const toggleLayerPreference = useMapSettingsStore(
+    (s) => s.toggleLayerPreference,
+  );
+  const resetLayerPreferences = useMapSettingsStore(
+    (s) => s.resetLayerPreferences,
+  );
+  const clearAllFilterLayers = useMapSettingsStore(
+    (s) => s.clearAllFilterLayers,
+  );
+  const insets = useSafeAreaInsets();
+  const overlayTheme = useMemo(() => getMapOverlayTheme(mapTheme), [mapTheme]);
+  const [styleFallbackTier, setStyleFallbackTier] = useState<0 | 1 | 2>(0);
+
+  const cameraRef = useRef<CameraRef>(null);
 
   // Origin state (GPS + manual fallback)
   const [originCoords, setOriginCoords] = useState<PlaceOption | null>(null);
@@ -165,12 +209,33 @@ export function TripDetailScreen({
     [],
   );
 
+  // Intelligence overlay & sheets
+  const [intelligence, setIntelligence] =
+    useState<NightIntelligenceResponseDto | null>(null);
+  const [selectedMarker, setSelectedMarker] =
+    useState<IntelligenceMarkerDto | null>(null);
+  const [selectedSafetyZone, setSelectedSafetyZone] =
+    useState<SafetyZoneFeatureDto | null>(null);
+  const [showLayersSheet, setShowLayersSheet] = useState<boolean>(false);
+
   // Inactivity & Deviation alerts
   const [deviationAlert, setDeviationAlert] = useState<string | null>(null);
   const [inactivityPrompt, setInactivityPrompt] = useState<string | null>(null);
 
   const originDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const destDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const isCompletedOrCancelled =
+    trip?.status === 'COMPLETED' || trip?.status === 'CANCELLED';
+
+  const activeMapStyle = useMemo(
+    () => getMapStyleForTheme(mapTheme, styleFallbackTier),
+    [mapTheme, styleFallbackTier],
+  );
+
+  useEffect(() => {
+    setStyleFallbackTier(0);
+  }, [mapTheme]);
 
   const searchPlacesUnified = useCallback(
     async (query: string): Promise<PlaceOption[]> => {
@@ -267,17 +332,36 @@ export function TripDetailScreen({
         const data = await getTrip(tripId);
         setTrip(data);
         setActiveTrip(data);
-        if (data.startLat != null && data.startLon != null) {
+
+        const markersData = await getTripMarkers(tripId).catch(() => null);
+        if (markersData?.start) {
+          setOriginCoords({
+            label: `Trip Origin (${markersData.start.lat.toFixed(4)}, ${markersData.start.lon.toFixed(4)})`,
+            lat: markersData.start.lat,
+            lon: markersData.start.lon,
+          });
+          setGpsStatus('LOCKED');
+        } else if (data.startLat != null && data.startLon != null) {
           setOriginCoords({
             label: `Trip Start (${data.startLat.toFixed(4)}, ${data.startLon.toFixed(4)})`,
             lat: data.startLat,
             lon: data.startLon,
           });
           setGpsStatus('LOCKED');
-        } else {
+        } else if (
+          data.status !== 'COMPLETED' &&
+          data.status !== 'CANCELLED'
+        ) {
           void detectGpsOrigin(false);
         }
-        if (data.endLat != null && data.endLon != null) {
+
+        if (markersData?.end) {
+          setSelectedDestination({
+            label: `Destination (${markersData.end.lat.toFixed(4)}, ${markersData.end.lon.toFixed(4)})`,
+            lat: markersData.end.lat,
+            lon: markersData.end.lon,
+          });
+        } else if (data.endLat != null && data.endLon != null) {
           setSelectedDestination({
             label: `Destination (${data.endLat.toFixed(4)}, ${data.endLon.toFixed(4)})`,
             lat: data.endLat,
@@ -291,11 +375,22 @@ export function TripDetailScreen({
         setPlannedRouteCoords([]);
         try {
           const trailData = await getTripTrail(tripId);
+          setRecordedTrail(trailData.locations ?? []);
           if (trailData.route) {
             void cacheTripRouteLocally(tripId, trailData.route).catch(
               () => undefined,
             );
             setPlannedRouteCoords(extractRouteCoordinates(trailData.route));
+            const raw = trailData.route as {
+              trip?: { summary?: { length?: number } };
+              distanceKm?: number;
+            };
+            const km =
+              raw?.distanceKm ??
+              (typeof raw?.trip?.summary?.length === 'number'
+                ? Number(raw.trip.summary.length.toFixed(2))
+                : null);
+            setCachedRouteDistanceKm(km);
           }
         } catch {
           const cached = await getCachedTripRouteLocally(tripId).catch(
@@ -320,6 +415,86 @@ export function TripDetailScreen({
     loadSavedPlaces,
   ]);
 
+  // Fetch nearby map highlights (Hospitals, Police, Black Spots) for preview & completed view
+  const mapCenter = useMemo<[number, number]>(() => {
+    if (selectedDestination) {
+      return [selectedDestination.lon, selectedDestination.lat];
+    }
+    if (originCoords) {
+      return [originCoords.lon, originCoords.lat];
+    }
+    if (recordedTrail.length > 0) {
+      return [recordedTrail[0].lon, recordedTrail[0].lat];
+    }
+    return SAMBHAJINAGAR_CENTER;
+  }, [originCoords, selectedDestination, recordedTrail]);
+
+  useEffect(() => {
+    const [lon, lat] = mapCenter;
+    void fetchNightIntelligenceLayers(
+      { lat, lon, radiusMeters: 4500 },
+      {
+        timePreset: 'LAST_7D',
+        customFrom: '',
+        customTo: '',
+        timeOfDay: [],
+        activityLevels: [],
+        openNowOnly: false,
+        incidentCategories: [],
+        infrastructureCategories: [],
+        workforceContexts: [],
+        layers: [
+          'LIGHTING_COVERAGE',
+          'SAFE_HAVEN_POINTS',
+          'EMERGENCY_FACILITIES',
+          'ROAD_HAZARD_MARKERS',
+          'PUBLIC_TRANSPORT_POINTS',
+          'COMMUNITY_REPORTS',
+        ],
+      },
+    )
+      .then(setIntelligence)
+      .catch(() => undefined);
+  }, [mapCenter]);
+
+  // Fit bounds when completed trip routes/trail load
+  useEffect(() => {
+    if (!isCompletedOrCancelled) return;
+    const pts: [number, number][] = [];
+    if (originCoords) pts.push([originCoords.lon, originCoords.lat]);
+    if (selectedDestination) {
+      pts.push([selectedDestination.lon, selectedDestination.lat]);
+    }
+    for (const p of plannedRouteCoords) pts.push([p.lon, p.lat]);
+    for (const t of recordedTrail) pts.push([t.lon, t.lat]);
+    if (pts.length < 2) return;
+
+    let minLon = Infinity;
+    let maxLon = -Infinity;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    for (const [lon, lat] of pts) {
+      if (lon < minLon) minLon = lon;
+      if (lon > maxLon) maxLon = lon;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+    }
+    const padLon = Math.max(0.004, (maxLon - minLon) * 0.14);
+    const padLat = Math.max(0.004, (maxLat - minLat) * 0.14);
+    setTimeout(() => {
+      cameraRef.current?.fitBounds(
+        [minLon - padLon, minLat - padLat, maxLon + padLon, maxLat + padLat],
+        { padding: { top: 28, right: 28, bottom: 28, left: 28 }, duration: 400 },
+      );
+    }, 220);
+  }, [
+    isCompletedOrCancelled,
+    originCoords,
+    selectedDestination,
+    plannedRouteCoords,
+    recordedTrail,
+  ]);
+
   // Socket listener for deviation and inactivity
   useEffect(() => {
     const socket = socketClient.getSocket();
@@ -329,10 +504,6 @@ export function TripDetailScreen({
       const dist = data.distanceMeters ?? data.distance ?? 500;
       setDeviationAlert(
         `Route Deviation Alert! You have deviated ${dist}m from safe route.`,
-      );
-      Alert.alert(
-        'Route Deviation',
-        "You've deviated from the safe route. Are you okay?",
       );
     };
 
@@ -349,7 +520,6 @@ export function TripDetailScreen({
     };
   }, []);
 
-  // Debounced autocomplete for Origin
   const handleOriginTextChange = (text: string) => {
     setOriginQuery(text);
     if (originDebounceRef.current) clearTimeout(originDebounceRef.current);
@@ -365,7 +535,6 @@ export function TripDetailScreen({
     }, 350);
   };
 
-  // Debounced autocomplete for Destination
   const handleDestinationTextChange = (text: string) => {
     setDestinationQuery(text);
     if (destDebounceRef.current) clearTimeout(destDebounceRef.current);
@@ -443,12 +612,14 @@ export function TripDetailScreen({
   };
 
   const handleMapTap = (event: unknown): void => {
-    if (!mapPickMode) return;
+    if (!mapPickMode || isCompletedOrCancelled) return;
     const ev = event as {
+      nativeEvent?: { lngLat?: [number, number] };
       geometry?: { coordinates?: [number, number] };
       coordinates?: [number, number];
     };
-    const coords = ev.geometry?.coordinates ?? ev.coordinates;
+    const coords =
+      ev.nativeEvent?.lngLat ?? ev.geometry?.coordinates ?? ev.coordinates;
     if (!coords || coords.length < 2) return;
     const [lon, lat] = coords;
     const picked: PlaceOption = {
@@ -529,7 +700,6 @@ export function TripDetailScreen({
         },
       }).catch(() => undefined);
 
-      // Load nearby verified Safe Havens near destination
       void fetchSafeHavens({
         lat: selectedDestination.lat,
         lon: selectedDestination.lon,
@@ -550,7 +720,16 @@ export function TripDetailScreen({
 
   const handleStartNavigation = async (): Promise<void> => {
     try {
-      const updated = await updateTripStatus(tripId, 'ACTIVE');
+      if (activeAlternative) {
+        await selectTripRoute(tripId, {
+          routeSummary: activeAlternative.routeSummary,
+          legs: activeAlternative.legs,
+        }).catch(() => undefined);
+      }
+      const updated =
+        trip?.status === 'ACTIVE'
+          ? trip
+          : await updateTripStatus(tripId, 'ACTIVE');
       setTrip(updated);
       setActiveTrip(updated);
       socketClient.joinTrip(tripId);
@@ -631,8 +810,9 @@ export function TripDetailScreen({
   const activeAlternative = useMemo<RouteDetail | null>(() => {
     if (alternativesList.length === 0) return null;
     return (
-      alternativesList.find((a) => (a.kind ?? 'safety_prioritized') === selectedAltKind) ??
-      alternativesList[0]
+      alternativesList.find(
+        (a) => (a.kind ?? 'safety_prioritized') === selectedAltKind,
+      ) ?? alternativesList[0]
     );
   }, [alternativesList, selectedAltKind]);
 
@@ -647,6 +827,46 @@ export function TripDetailScreen({
   const shortestGeoJson = useMemo(
     () => buildRouteGeoJson(safeRouteData?.shortest),
     [safeRouteData],
+  );
+
+  const storedPlannedRouteGeoJson = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: 'FeatureCollection',
+      features:
+        !safeRouteData && plannedRouteCoords.length >= 2
+          ? [
+              {
+                type: 'Feature',
+                properties: {},
+                geometry: {
+                  type: 'LineString',
+                  coordinates: plannedRouteCoords.map((p) => [p.lon, p.lat]),
+                },
+              },
+            ]
+          : [],
+    }),
+    [safeRouteData, plannedRouteCoords],
+  );
+
+  const recordedTrailGeoJson = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: 'FeatureCollection',
+      features:
+        recordedTrail.length >= 2
+          ? [
+              {
+                type: 'Feature',
+                properties: {},
+                geometry: {
+                  type: 'LineString',
+                  coordinates: recordedTrail.map((p) => [p.lon, p.lat]),
+                },
+              },
+            ]
+          : [],
+    }),
+    [recordedTrail],
   );
 
   const selectedPointsGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
@@ -674,20 +894,23 @@ export function TripDetailScreen({
     return { type: 'FeatureCollection', features };
   }, [originCoords, selectedDestination]);
 
-  const mapCenter = useMemo<[number, number]>(() => {
-    if (selectedDestination) {
-      return [selectedDestination.lon, selectedDestination.lat];
-    }
-    if (originCoords) {
-      return [originCoords.lon, originCoords.lat];
-    }
-    return SAMBHAJINAGAR_CENTER;
-  }, [originCoords, selectedDestination]);
+  const completedSummary = useMemo(
+    () =>
+      buildCompletedTripSummary({
+        trip,
+        trail: recordedTrail,
+        plannedRouteKm: cachedRouteDistanceKm,
+      }),
+    [trip, recordedTrail, cachedRouteDistanceKm],
+  );
 
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        { paddingBottom: Math.max(36, insets.bottom + 18) },
+      ]}
       keyboardShouldPersistTaps="handled"
     >
       {trip ? (
@@ -700,7 +923,7 @@ export function TripDetailScreen({
             <StatusBadge status={trip.status} />
           </View>
 
-          {deviationAlert && (
+          {deviationAlert && !isCompletedOrCancelled && (
             <View style={styles.alertBanner}>
               <Text style={styles.alertText}>{deviationAlert}</Text>
             </View>
@@ -714,7 +937,7 @@ export function TripDetailScreen({
             </View>
           )}
 
-          {inactivityPrompt && (
+          {inactivityPrompt && !isCompletedOrCancelled && (
             <View style={styles.inactivityCard}>
               <Text style={styles.inactivityText}>{inactivityPrompt}</Text>
               <Pressable
@@ -728,81 +951,272 @@ export function TripDetailScreen({
             </View>
           )}
 
-          {/* 1. Origin Detection & Manual Fallback */}
-          <View style={styles.card}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.cardTitle}>1. Origin Point</Text>
-              <Text
-                style={[
-                  styles.statusChip,
-                  gpsStatus === 'LOCKED'
-                    ? styles.statusChipOk
-                    : styles.statusChipWarn,
-                ]}
-              >
-                {gpsStatus === 'LOCKED'
-                  ? 'GPS Ready'
-                  : gpsStatus === 'CHECKING'
-                    ? 'Locating...'
-                    : gpsStatus === 'DENIED'
-                      ? 'Permission Denied'
-                      : 'GPS Unavailable'}
-              </Text>
-            </View>
-
-            <Text style={styles.metaText}>
-              {originCoords
-                ? originCoords.label
-                : 'No starting point selected yet.'}
-            </Text>
-
-            <View style={styles.inlineRow}>
-              <Pressable
-                style={styles.chipBtn}
-                onPress={() => void detectGpsOrigin(true)}
-              >
-                <Text style={styles.chipBtnText}>Use Current GPS</Text>
-              </Pressable>
-              <Pressable
-                style={styles.chipBtn}
-                onPress={() => setShowManualOrigin((v) => !v)}
-              >
-                <Text style={styles.chipBtnText}>
-                  {showManualOrigin ? 'Hide Manual Search' : 'Manual Origin'}
+          {/* Completed / Cancelled Journey Summary Card */}
+          {isCompletedOrCancelled ? (
+            <View style={styles.completedSummaryCard}>
+              <Text style={styles.cardTitle}>Completed Journey Summary</Text>
+              <View style={styles.summaryGrid}>
+                <View style={styles.summaryCell}>
+                  <Text style={styles.summaryVal}>
+                    {completedSummary.distanceKm !== null
+                      ? `${completedSummary.distanceKm} km`
+                      : '—'}
+                  </Text>
+                  <Text style={styles.summaryLbl}>
+                    {completedSummary.hasReliableTrail
+                      ? 'Traveled Dist.'
+                      : 'Route Dist.'}
+                  </Text>
+                </View>
+                <View style={styles.summaryCell}>
+                  <Text style={styles.summaryVal}>
+                    {completedSummary.durationMinutes !== null
+                      ? `${completedSummary.durationMinutes} min`
+                      : '—'}
+                  </Text>
+                  <Text style={styles.summaryLbl}>Duration</Text>
+                </View>
+                <View style={styles.summaryCell}>
+                  <Text style={styles.summaryVal}>{trip.status}</Text>
+                  <Text style={styles.summaryLbl}>Final Status</Text>
+                </View>
+              </View>
+              {trip.startTime ? (
+                <Text style={styles.metaText}>
+                  Started: {new Date(trip.startTime).toLocaleString()}
                 </Text>
-              </Pressable>
-              <Pressable
-                style={[
-                  styles.chipBtn,
-                  mapPickMode === 'origin' && styles.chipBtnActive,
-                ]}
-                onPress={() =>
-                  setMapPickMode((m) => (m === 'origin' ? null : 'origin'))
-                }
-              >
-                <Text style={styles.chipBtnText}>
-                  {mapPickMode === 'origin' ? 'Tap Map Below...' : 'Pick on Map'}
+              ) : null}
+              {completedSummary.completedAtLabel ? (
+                <Text style={styles.metaText}>
+                  Completed: {completedSummary.completedAtLabel}
                 </Text>
-              </Pressable>
+              ) : null}
+              {originCoords ? (
+                <Text style={styles.metaText}>Origin: {originCoords.label}</Text>
+              ) : null}
+              {selectedDestination ? (
+                <Text style={styles.metaText}>
+                  Destination: {selectedDestination.label}
+                </Text>
+              ) : null}
             </View>
+          ) : (
+            <>
+              {/* 1. Origin Detection & Manual Fallback */}
+              <View style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTitle}>1. Origin Point</Text>
+                  <View
+                    style={[
+                      styles.statusChipWrap,
+                      gpsStatus === 'LOCKED'
+                        ? styles.statusChipOk
+                        : styles.statusChipWarn,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.statusChipText,
+                        {
+                          color:
+                            gpsStatus === 'LOCKED' ? '#047857' : '#B45309',
+                        },
+                      ]}
+                    >
+                      {gpsStatus === 'LOCKED'
+                        ? 'GPS Ready'
+                        : gpsStatus === 'CHECKING'
+                          ? 'Locating...'
+                          : gpsStatus === 'DENIED'
+                            ? 'Permission Denied'
+                            : 'GPS Unavailable'}
+                    </Text>
+                  </View>
+                </View>
 
-            {showManualOrigin && (
-              <View style={{ gap: 8 }}>
-                <TextInput
-                  style={styles.searchInput}
-                  placeholder="Search starting point (e.g., Railway Station)"
-                  placeholderTextColor="#64748B"
-                  value={originQuery}
-                  onChangeText={handleOriginTextChange}
-                />
-                {searchingOrigin && <ActivityIndicator color="#38BDF8" />}
-                {originResults.length > 0 && (
+                <Text style={styles.metaText}>
+                  {originCoords
+                    ? originCoords.label
+                    : 'No starting point selected yet.'}
+                </Text>
+
+                <View style={styles.inlineRow}>
+                  <Pressable
+                    style={styles.chipBtn}
+                    onPress={() => void detectGpsOrigin(true)}
+                  >
+                    <Text style={styles.chipBtnText}>Use Current GPS</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.chipBtn}
+                    onPress={() => setShowManualOrigin((v) => !v)}
+                  >
+                    <Text style={styles.chipBtnText}>
+                      {showManualOrigin ? 'Hide Search' : 'Manual Origin'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={[
+                      styles.chipBtn,
+                      mapPickMode === 'origin' && styles.chipBtnActive,
+                    ]}
+                    onPress={() =>
+                      setMapPickMode((m) => (m === 'origin' ? null : 'origin'))
+                    }
+                  >
+                    <Text
+                      style={[
+                        styles.chipBtnText,
+                        mapPickMode === 'origin' && styles.chipBtnTextActive,
+                      ]}
+                    >
+                      {mapPickMode === 'origin'
+                        ? 'Tap Map Below...'
+                        : 'Pick on Map'}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {showManualOrigin && (
+                  <View style={{ gap: 8 }}>
+                    <TextInput
+                      style={styles.searchInput}
+                      placeholder="Search starting point (e.g., Railway Station)"
+                      placeholderTextColor={LIGHT_UI_THEME.textMuted}
+                      value={originQuery}
+                      onChangeText={handleOriginTextChange}
+                    />
+                    {searchingOrigin && (
+                      <ActivityIndicator color={LIGHT_UI_THEME.accentPrimary} />
+                    )}
+                    {originResults.length > 0 && (
+                      <View style={styles.resultsContainer}>
+                        {originResults.map((item, idx) => (
+                          <Pressable
+                            key={`${item.lat}-${idx}`}
+                            style={styles.resultItem}
+                            onPress={() => handleSelectOrigin(item)}
+                          >
+                            <Text style={styles.resultText} numberOfLines={2}>
+                              {item.label}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    )}
+                  </View>
+                )}
+              </View>
+
+              {/* 2. Destination Search, Autocomplete, Map Pick & Saved Places */}
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>
+                  2. Destination &amp; Saved Places
+                </Text>
+                <View style={styles.searchRow}>
+                  <TextInput
+                    style={styles.searchInput}
+                    placeholder="Search destination (e.g. Kranti Chowk, CIDCO)"
+                    placeholderTextColor={LIGHT_UI_THEME.textMuted}
+                    value={destinationQuery}
+                    onChangeText={handleDestinationTextChange}
+                  />
+                  <Pressable
+                    style={styles.searchButton}
+                    onPress={() => void handleSearchDestination()}
+                    disabled={geocoding}
+                  >
+                    {geocoding ? (
+                      <ActivityIndicator color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.searchButtonText}>Search</Text>
+                    )}
+                  </Pressable>
+                </View>
+
+                <View style={styles.inlineRow}>
+                  <Pressable
+                    style={[
+                      styles.chipBtn,
+                      mapPickMode === 'destination' && styles.chipBtnActive,
+                    ]}
+                    onPress={() =>
+                      setMapPickMode((m) =>
+                        m === 'destination' ? null : 'destination',
+                      )
+                    }
+                  >
+                    <Text
+                      style={[
+                        styles.chipBtnText,
+                        mapPickMode === 'destination' &&
+                          styles.chipBtnTextActive,
+                      ]}
+                    >
+                      {mapPickMode === 'destination'
+                        ? 'Tap Map Below...'
+                        : 'Pick Destination on Map'}
+                    </Text>
+                  </Pressable>
+                  {selectedDestination && (
+                    <Pressable
+                      style={styles.chipBtn}
+                      onPress={() => setShowSavePlaceForm((v) => !v)}
+                    >
+                      <Text style={styles.chipBtnText}>Save Place</Text>
+                    </Pressable>
+                  )}
+                </View>
+
+                {showSavePlaceForm && selectedDestination && (
+                  <View style={styles.savePlaceBox}>
+                    <TextInput
+                      style={styles.searchInput}
+                      placeholder="Label (e.g., Hostel, Hospital Gate)"
+                      placeholderTextColor={LIGHT_UI_THEME.textMuted}
+                      value={saveLabel}
+                      onChangeText={setSaveLabel}
+                    />
+                    <View style={styles.inlineRow}>
+                      {SAVED_CATEGORIES.map((c) => (
+                        <Pressable
+                          key={c.value}
+                          style={[
+                            styles.chipBtn,
+                            saveCategory === c.value && styles.chipBtnActive,
+                          ]}
+                          onPress={() => setSaveCategory(c.value)}
+                        >
+                          <Text
+                            style={[
+                              styles.chipBtnText,
+                              saveCategory === c.value &&
+                                styles.chipBtnTextActive,
+                            ]}
+                          >
+                            {c.label}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                    <Pressable
+                      style={styles.routeButton}
+                      onPress={() => void handleSaveDestinationPlace()}
+                    >
+                      <Text style={styles.routeButtonText}>
+                        Confirm Save Place
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
+
+                {geocodeResults.length > 0 && (
                   <View style={styles.resultsContainer}>
-                    {originResults.map((item, idx) => (
+                    {geocodeResults.map((item, idx) => (
                       <Pressable
                         key={`${item.lat}-${idx}`}
                         style={styles.resultItem}
-                        onPress={() => handleSelectOrigin(item)}
+                        onPress={() => handleSelectDestination(item)}
                       >
                         <Text style={styles.resultText} numberOfLines={2}>
                           {item.label}
@@ -811,186 +1225,114 @@ export function TripDetailScreen({
                     ))}
                   </View>
                 )}
-              </View>
-            )}
-          </View>
 
-          {/* 2. Destination Search, Autocomplete, Map Pick & Saved Places */}
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>
-              2. Destination &amp; Saved Places
-            </Text>
-            <View style={styles.searchRow}>
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Autocomplete destination (e.g. Kranti Chowk, CIDCO)"
-                placeholderTextColor="#64748B"
-                value={destinationQuery}
-                onChangeText={handleDestinationTextChange}
-              />
-              <Pressable
-                style={styles.searchButton}
-                onPress={() => void handleSearchDestination()}
-                disabled={geocoding}
-              >
-                {geocoding ? (
-                  <ActivityIndicator color="#0F172A" />
-                ) : (
-                  <Text style={styles.searchButtonText}>Search</Text>
-                )}
-              </Pressable>
-            </View>
-
-            <View style={styles.inlineRow}>
-              <Pressable
-                style={[
-                  styles.chipBtn,
-                  mapPickMode === 'destination' && styles.chipBtnActive,
-                ]}
-                onPress={() =>
-                  setMapPickMode((m) =>
-                    m === 'destination' ? null : 'destination',
-                  )
-                }
-              >
-                <Text style={styles.chipBtnText}>
-                  {mapPickMode === 'destination'
-                    ? 'Tap Map Below...'
-                    : 'Pick Destination on Map'}
-                </Text>
-              </Pressable>
-              {selectedDestination && (
-                <Pressable
-                  style={styles.chipBtn}
-                  onPress={() => setShowSavePlaceForm((v) => !v)}
-                >
-                  <Text style={styles.chipBtnText}>Save Place</Text>
-                </Pressable>
-              )}
-            </View>
-
-            {showSavePlaceForm && selectedDestination && (
-              <View style={styles.savePlaceBox}>
-                <TextInput
-                  style={styles.searchInput}
-                  placeholder="Label (e.g., Hostel, Hospital Gate)"
-                  placeholderTextColor="#64748B"
-                  value={saveLabel}
-                  onChangeText={setSaveLabel}
-                />
-                <View style={styles.inlineRow}>
-                  {SAVED_CATEGORIES.map((c) => (
-                    <Pressable
-                      key={c.value}
-                      style={[
-                        styles.chipBtn,
-                        saveCategory === c.value && styles.chipBtnActive,
-                      ]}
-                      onPress={() => setSaveCategory(c.value)}
+                {savedPlaces.length > 0 && (
+                  <View style={{ gap: 6 }}>
+                    <Text style={styles.metaText}>Saved Places:</Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{ gap: 8 }}
                     >
-                      <Text style={styles.chipBtnText}>{c.label}</Text>
-                    </Pressable>
-                  ))}
-                </View>
+                      {savedPlaces.map((sp) => (
+                        <View key={sp.id} style={styles.savedChip}>
+                          <Pressable
+                            onPress={() =>
+                              handleSelectDestination({
+                                label: `${sp.label} (${sp.address})`,
+                                lat: sp.lat,
+                                lon: sp.lon,
+                                source: 'Saved Place',
+                              })
+                            }
+                            onLongPress={() =>
+                              Alert.alert(sp.label, 'Use as Origin or Remove?', [
+                                {
+                                  text: 'Set as Origin',
+                                  onPress: () =>
+                                    handleSelectOrigin({
+                                      label: sp.label,
+                                      lat: sp.lat,
+                                      lon: sp.lon,
+                                    }),
+                                },
+                                {
+                                  text: 'Delete',
+                                  style: 'destructive',
+                                  onPress: () => void handleDeleteSavedPlace(sp.id),
+                                },
+                                { text: 'Cancel', style: 'cancel' },
+                              ])
+                            }
+                          >
+                            <Text style={styles.savedChipTitle}>
+                              {sp.label} ({sp.category})
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  </View>
+                )}
+
                 <Pressable
                   style={styles.routeButton}
-                  onPress={() => void handleSaveDestinationPlace()}
+                  onPress={() => void handleFindSafeRoute()}
+                  disabled={loadingRoute}
                 >
-                  <Text style={styles.routeButtonText}>Confirm Save Place</Text>
+                  {loadingRoute ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.routeButtonText}>
+                      Calculate Routes (Safety vs Balanced vs Shortest)
+                    </Text>
+                  )}
                 </Pressable>
               </View>
-            )}
+            </>
+          )}
 
-            {geocodeResults.length > 0 && (
-              <View style={styles.resultsContainer}>
-                {geocodeResults.map((item, idx) => (
-                  <Pressable
-                    key={`${item.lat}-${idx}`}
-                    style={styles.resultItem}
-                    onPress={() => handleSelectDestination(item)}
-                  >
-                    <Text style={styles.resultText} numberOfLines={2}>
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-
-            {savedPlaces.length > 0 && (
-              <View style={{ gap: 6 }}>
-                <Text style={styles.metaText}>Saved Places (tap to use):</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8 }}
-                >
-                  {savedPlaces.map((sp) => (
-                    <View key={sp.id} style={styles.savedChip}>
-                      <Pressable
-                        onPress={() =>
-                          handleSelectDestination({
-                            label: `${sp.label} (${sp.address})`,
-                            lat: sp.lat,
-                            lon: sp.lon,
-                            source: 'Saved Place',
-                          })
-                        }
-                        onLongPress={() =>
-                          Alert.alert(sp.label, 'Use as Origin or Remove?', [
-                            {
-                              text: 'Set as Origin',
-                              onPress: () =>
-                                handleSelectOrigin({
-                                  label: sp.label,
-                                  lat: sp.lat,
-                                  lon: sp.lon,
-                                }),
-                            },
-                            {
-                              text: 'Delete',
-                              style: 'destructive',
-                              onPress: () => void handleDeleteSavedPlace(sp.id),
-                            },
-                            { text: 'Cancel', style: 'cancel' },
-                          ])
-                        }
-                      >
-                        <Text style={styles.savedChipTitle}>
-                          {sp.label} ({sp.category})
-                        </Text>
-                      </Pressable>
-                    </View>
-                  ))}
-                </ScrollView>
-              </View>
-            )}
-
-            <Pressable
-              style={styles.routeButton}
-              onPress={() => void handleFindSafeRoute()}
-              disabled={loadingRoute}
-            >
-              {loadingRoute ? (
-                <ActivityIndicator color="#0F172A" />
-              ) : (
-                <Text style={styles.routeButtonText}>
-                  Find Route Alternatives (Aurangabad Pilot)
-                </Text>
-              )}
-            </Pressable>
-          </View>
-
-          {/* Interactive Map Preview (supports tap-to-pick origin/destination + 3 route alternatives) */}
+          {/* Interactive Map Preview (supports Light/Night toggle + POI Highlights + Route Comparison + Completed Journey) */}
           <View style={styles.mapCard}>
-            <Text style={styles.cardTitle}>
-              {mapPickMode
-                ? `Tap map to set ${mapPickMode === 'origin' ? 'Origin' : 'Destination'}`
-                : 'Map Preview & Route Alternatives'}
-            </Text>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>
+                {isCompletedOrCancelled
+                  ? 'Recorded Journey Map'
+                  : mapPickMode
+                    ? `Tap map to set ${mapPickMode === 'origin' ? 'Origin' : 'Destination'}`
+                    : 'Route Preview & Safety Map'}
+              </Text>
+              <View style={styles.mapToolbar}>
+                <Pressable
+                  style={styles.mapToolBtn}
+                  onPress={toggleMapTheme}
+                  accessibilityLabel="Toggle Night Map"
+                >
+                  <ThemeToggleIcon
+                    mode={mapTheme}
+                    size={16}
+                    color={LIGHT_UI_THEME.textPrimary}
+                  />
+                  <Text style={styles.mapToolBtnText}>
+                    {mapTheme === 'night' ? 'Light' : 'Night'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={styles.mapToolBtn}
+                  onPress={() => setShowLayersSheet(true)}
+                  accessibilityLabel="Map layers"
+                >
+                  <LayersStackIcon
+                    size={16}
+                    color={LIGHT_UI_THEME.textPrimary}
+                  />
+                  <Text style={styles.mapToolBtnText}>Filters</Text>
+                </Pressable>
+              </View>
+            </View>
 
             {safeRouteData?.coverage && !safeRouteData.coverage.supported && (
-              <Text style={{ color: '#FBBF24', fontSize: 12 }}>
+              <Text style={styles.warnNotice}>
                 {safeRouteData.coverage.limitationNotice}
               </Text>
             )}
@@ -998,14 +1340,75 @@ export function TripDetailScreen({
             <View style={styles.mapContainer}>
               <MapLibreMap
                 style={styles.map}
-                mapStyle={MAP_STYLE_URL}
+                mapStyle={activeMapStyle}
+                onDidFailLoadingMap={() =>
+                  setStyleFallbackTier((t) => (t < 2 ? ((t + 1) as 0 | 1 | 2) : 2))
+                }
                 onPress={handleMapTap}
               >
                 <Camera
-                  initialViewState={{ center: mapCenter, zoom: 12 }}
-                  center={mapCenter}
-                  zoom={12}
+                  ref={cameraRef}
+                  initialViewState={{ center: mapCenter, zoom: 12.5 }}
+                  {...(!isCompletedOrCancelled
+                    ? { center: mapCenter, zoom: 12.5 }
+                    : {})}
                 />
+
+                <SafetyMapLayers
+                  mapTheme={mapTheme}
+                  preferences={layerPreferences}
+                  markers={intelligence?.markers ?? []}
+                  safetyZones={intelligence?.layers.safetyZones ?? []}
+                  showHeatmaps
+                  onPressMarker={(m) => setSelectedMarker(m)}
+                  onPressSafetyZone={(z) => setSelectedSafetyZone(z)}
+                  onPressCluster={(lon, lat) =>
+                    cameraRef.current?.easeTo({
+                      center: [lon, lat],
+                      zoom: 15,
+                      duration: 300,
+                    })
+                  }
+                />
+
+                {storedPlannedRouteGeoJson.features.length > 0 && (
+                  <ShapeSource
+                    id="storedPlannedSource"
+                    data={storedPlannedRouteGeoJson}
+                  >
+                    <LineLayer
+                      id="storedPlannedLine"
+                      type="line"
+                      layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+                      paint={{
+                        'line-color': isCompletedOrCancelled
+                          ? '#64748B'
+                          : '#2563EB',
+                        'line-width': isCompletedOrCancelled ? 3.5 : 5,
+                        ...(isCompletedOrCancelled
+                          ? { 'line-dasharray': [2, 1.5] }
+                          : {}),
+                      }}
+                    />
+                  </ShapeSource>
+                )}
+
+                {recordedTrailGeoJson.features.length > 0 && (
+                  <ShapeSource
+                    id="recordedTrailSource"
+                    data={recordedTrailGeoJson}
+                  >
+                    <LineLayer
+                      id="recordedTrailLine"
+                      type="line"
+                      layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+                      paint={{
+                        'line-color': '#059669',
+                        'line-width': 5,
+                      }}
+                    />
+                  </ShapeSource>
+                )}
 
                 {shortestGeoJson.features.length > 0 && (
                   <ShapeSource id="shortestSource" data={shortestGeoJson}>
@@ -1013,8 +1416,8 @@ export function TripDetailScreen({
                       id="shortestLine"
                       type="line"
                       paint={{
-                        'line-color': '#94A3B8',
-                        'line-width': selectedAltKind === 'shortest' ? 5 : 3,
+                        'line-color': '#64748B',
+                        'line-width': selectedAltKind === 'shortest' ? 5.5 : 3,
                         'line-dasharray': [2, 2],
                       }}
                     />
@@ -1027,8 +1430,8 @@ export function TripDetailScreen({
                       id="balancedLine"
                       type="line"
                       paint={{
-                        'line-color': '#F59E0B',
-                        'line-width': selectedAltKind === 'balanced' ? 5 : 3.5,
+                        'line-color': '#D97706',
+                        'line-width': selectedAltKind === 'balanced' ? 5.5 : 3.5,
                       }}
                     />
                   </ShapeSource>
@@ -1040,7 +1443,7 @@ export function TripDetailScreen({
                       id="recommendedLine"
                       type="line"
                       paint={{
-                        'line-color': '#22C55E',
+                        'line-color': '#059669',
                         'line-width':
                           selectedAltKind === 'safety_prioritized' ? 6 : 3.5,
                       }}
@@ -1057,15 +1460,15 @@ export function TripDetailScreen({
                       id="selectedEndpointsCircle"
                       type="circle"
                       paint={{
-                        'circle-radius': 7,
+                        'circle-radius': 8,
                         'circle-color': [
                           'match',
                           ['get', 'kind'],
                           'origin',
-                          '#38BDF8',
-                          '#F59E0B',
+                          '#2563EB',
+                          '#059669',
                         ],
-                        'circle-stroke-width': 2,
+                        'circle-stroke-width': 2.5,
                         'circle-stroke-color': '#FFFFFF',
                       }}
                     />
@@ -1075,20 +1478,20 @@ export function TripDetailScreen({
             </View>
 
             {/* Selectable Route Alternatives */}
-            {alternativesList.length > 0 && (
+            {!isCompletedOrCancelled && alternativesList.length > 0 && (
               <View style={styles.legendContainer}>
                 <Text style={styles.metaText}>
-                  Tap an alternative to select for turn-by-turn navigation:
+                  Select a route before starting turn-by-turn navigation:
                 </Text>
                 {alternativesList.map((alt, idx) => {
                   const kind = alt.kind ?? 'safety_prioritized';
                   const isSelected = selectedAltKind === kind;
                   const dotColor =
                     kind === 'shortest'
-                      ? '#94A3B8'
+                      ? '#64748B'
                       : kind === 'balanced'
-                        ? '#F59E0B'
-                        : '#22C55E';
+                        ? '#D97706'
+                        : '#059669';
                   return (
                     <Pressable
                       key={`${kind}-${idx}`}
@@ -1105,7 +1508,7 @@ export function TripDetailScreen({
                         <Text style={styles.legendText}>
                           {alt.label ??
                             (alt.recommended ? 'Safest Available' : 'Fastest')}
-                          {isSelected ? ' (Selected)' : ''}
+                          {isSelected ? ' · Selected' : ''}
                         </Text>
                         <Text style={styles.legendDetail}>
                           {alt.distanceKm} km · {alt.etaMinutes} min
@@ -1124,7 +1527,7 @@ export function TripDetailScreen({
             )}
 
             {/* Explainable Risk & Collective Route Intelligence */}
-            {activeAlternative && (
+            {!isCompletedOrCancelled && activeAlternative && (
               <View style={styles.riskCard}>
                 <Text style={styles.riskHeader}>
                   {activeAlternative.label ?? 'Selected Route'} · Risk{' '}
@@ -1139,8 +1542,8 @@ export function TripDetailScreen({
 
                 {activeAlternative.publicPresence && (
                   <Text style={styles.riskFactor}>
-                    Lighting: {activeAlternative.publicPresence.lightingSummary} ·
-                    Visibility:{' '}
+                    Lighting: {activeAlternative.publicPresence.lightingSummary}{' '}
+                    · Visibility:{' '}
                     {Math.round(
                       activeAlternative.publicPresence.visibilityScore * 100,
                     )}
@@ -1156,13 +1559,15 @@ export function TripDetailScreen({
                     </Text>
                   )}
 
-                {(activeAlternative.riskFactors ?? safeRouteData?.riskFactors ?? []).map(
-                  (factor, i) => (
-                    <Text key={i} style={styles.riskFactor}>
-                      • {factor}
-                    </Text>
-                  ),
-                )}
+                {(
+                  activeAlternative.riskFactors ??
+                  safeRouteData?.riskFactors ??
+                  []
+                ).map((factor, i) => (
+                  <Text key={i} style={styles.riskFactor}>
+                    • {factor}
+                  </Text>
+                ))}
 
                 {activeAlternative.collectiveRouteMemory && (
                   <View style={styles.collectiveBox}>
@@ -1186,7 +1591,7 @@ export function TripDetailScreen({
             )}
 
             {/* Nearby Verified Safe Havens */}
-            {nearbySafeHavens.length > 0 && (
+            {!isCompletedOrCancelled && nearbySafeHavens.length > 0 && (
               <View style={styles.riskCard}>
                 <Text style={styles.collectiveTitle}>
                   Nearby Verified Safe Havens
@@ -1204,69 +1609,125 @@ export function TripDetailScreen({
 
           {/* Action Buttons */}
           <View style={styles.buttons}>
-            {trip.status === 'PLANNED' ? (
-              <Pressable
-                style={styles.startButton}
-                onPress={() => void handleStartNavigation()}
-              >
-                <Text style={styles.buttonText}>Start Live Navigation</Text>
-              </Pressable>
-            ) : null}
+            {isCompletedOrCancelled ? (
+              <>
+                <Pressable
+                  style={styles.startButton}
+                  onPress={() => navigation.navigate('LiveMap', { tripId })}
+                >
+                  <Text style={styles.buttonText}>
+                    Open Fullscreen Completed Journey
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={styles.mapButton}
+                  onPress={() => navigation.navigate('TripList')}
+                >
+                  <Text style={styles.mapButtonText}>Back to Trip History</Text>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                {trip.status === 'PLANNED' || trip.status === 'ACTIVE' ? (
+                  <Pressable
+                    style={styles.startButton}
+                    onPress={() => void handleStartNavigation()}
+                  >
+                    <Text style={styles.buttonText}>
+                      {trip.status === 'ACTIVE'
+                        ? 'Resume Live Navigation'
+                        : 'Start Navigation'}
+                    </Text>
+                  </Pressable>
+                ) : null}
 
-            {trip.status === 'ACTIVE' ? (
-              <Pressable
-                style={styles.stopButton}
-                onPress={() => void handleStopTrip()}
-              >
-                <Text style={styles.buttonText}>End Trip</Text>
-              </Pressable>
-            ) : null}
+                {trip.status === 'ACTIVE' ? (
+                  <Pressable
+                    style={styles.stopButton}
+                    onPress={() => void handleStopTrip()}
+                  >
+                    <Text style={styles.buttonText}>Complete Trip</Text>
+                  </Pressable>
+                ) : null}
 
-            <Pressable
-              style={styles.mapButton}
-              onPress={() => navigation.navigate('LiveMap', { tripId })}
-            >
-              <Text style={styles.mapButtonText}>Full Screen Live Map</Text>
-            </Pressable>
+                <Pressable
+                  style={styles.guardianNavButton}
+                  onPress={() => navigation.navigate('Guardians')}
+                >
+                  <Text style={styles.guardianNavButtonText}>
+                    Manage Guardians &amp; Escalation
+                  </Text>
+                </Pressable>
 
-            <Pressable
-              style={styles.guardianNavButton}
-              onPress={() => navigation.navigate('Guardians')}
-            >
-              <Text style={styles.guardianNavButtonText}>
-                Manage Guardians &amp; Escalation
-              </Text>
-            </Pressable>
+                <Pressable
+                  style={styles.botButton}
+                  onPress={() => navigation.navigate('SafetyBot', { tripId })}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.botButtonText}>
+                    {activeDeviation
+                      ? `NoctOwl Bot (Deviation ~${activeDeviation.distanceMeters}m)`
+                      : 'Ask NoctOwl Bot (Offline Assistant)'}
+                  </Text>
+                </Pressable>
 
-            <Pressable
-              style={styles.botButton}
-              onPress={() => navigation.navigate('SafetyBot', { tripId })}
-              accessibilityRole="button"
-            >
-              <Text style={styles.botButtonText}>
-                {activeDeviation
-                  ? `NoctOwl Bot (Deviation ~${activeDeviation.distanceMeters}m)`
-                  : 'Ask NoctOwl Bot (Offline Assistant)'}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              style={styles.sosButton}
-              onPress={() => void handleSos()}
-            >
-              <Text style={styles.sosText}>SOS EMERGENCY</Text>
-            </Pressable>
+                <Pressable
+                  style={styles.sosButton}
+                  onPress={() => void handleSos()}
+                >
+                  <Text style={styles.sosText}>SOS EMERGENCY</Text>
+                </Pressable>
+              </>
+            )}
           </View>
         </>
       ) : (
-        <ActivityIndicator color="#38BDF8" style={{ marginTop: 40 }} />
+        <ActivityIndicator
+          color={LIGHT_UI_THEME.accentPrimary}
+          style={{ marginTop: 40 }}
+        />
       )}
+
+      <MapLayerControlSheet
+        visible={showLayersSheet}
+        mapTheme={mapTheme}
+        preferences={layerPreferences}
+        onToggleCategory={toggleLayerPreference}
+        onToggleMapTheme={toggleMapTheme}
+        onResetAll={resetLayerPreferences}
+        onClearAll={clearAllFilterLayers}
+        onClose={() => setShowLayersSheet(false)}
+      />
+
+      <SafetyZoneDetailSheet
+        zone={selectedSafetyZone}
+        mapTheme={mapTheme}
+        onClose={() => setSelectedSafetyZone(null)}
+      />
+
+      <MarkerDetailSheet
+        marker={selectedMarker}
+        distanceMeters={null}
+        mapTheme={mapTheme}
+        onClose={() => setSelectedMarker(null)}
+        onNavigateSafeRoute={(lat, lon, label) => {
+          setSelectedMarker(null);
+          if (!isCompletedOrCancelled) {
+            handleSelectDestination({ lat, lon, label });
+          } else {
+            navigation.navigate('NightIntelligenceMap', {
+              initialLat: lat,
+              initialLon: lon,
+            });
+          }
+        }}
+      />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0F172A' },
+  container: { flex: 1, backgroundColor: LIGHT_UI_THEME.bgCanvas },
   content: { padding: 16, paddingBottom: 40 },
   headerRow: {
     flexDirection: 'row',
@@ -1278,182 +1739,272 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
-  title: { color: '#F8FAFC', fontSize: 22, fontWeight: '800' },
-  meta: { color: '#94A3B8', fontSize: 12, marginTop: 4 },
-  metaText: { color: '#CBD5E1', fontSize: 12 },
-  statusChip: {
+  title: { color: LIGHT_UI_THEME.textPrimary, fontSize: 21, fontWeight: '800' },
+  meta: { color: LIGHT_UI_THEME.textMuted, fontSize: 12, marginTop: 3 },
+  metaText: { color: LIGHT_UI_THEME.textSecondary, fontSize: 12 },
+  completedSummaryCard: {
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderColor: '#A7F3D0',
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 14,
+    gap: 8,
+  },
+  summaryGrid: {
+    flexDirection: 'row',
+    gap: 8,
+    marginVertical: 4,
+  },
+  summaryCell: {
+    flex: 1,
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    borderRadius: 10,
+    padding: 10,
+  },
+  summaryVal: {
+    color: LIGHT_UI_THEME.textPrimary,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  summaryLbl: {
+    color: LIGHT_UI_THEME.textMuted,
     fontSize: 11,
-    fontWeight: '700',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    overflow: 'hidden',
+    fontWeight: '600',
+    marginTop: 2,
   },
-  statusChipOk: { backgroundColor: '#14532D', color: '#86EFAC' },
-  statusChipWarn: { backgroundColor: '#78350F', color: '#FDE68A' },
+  statusChipWrap: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  statusChipText: { fontSize: 11, fontWeight: '700' },
+  statusChipOk: { backgroundColor: '#DCFCE7' },
+  statusChipWarn: { backgroundColor: '#FEF3C7' },
   inlineRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chipBtn: {
-    backgroundColor: '#0F172A',
-    borderColor: '#334155',
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    borderColor: LIGHT_UI_THEME.borderStrong,
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    minHeight: 38,
+    justifyContent: 'center',
   },
   chipBtnActive: {
-    borderColor: '#38BDF8',
-    backgroundColor: '#0C4A6E',
+    borderColor: LIGHT_UI_THEME.accentPrimary,
+    backgroundColor: LIGHT_UI_THEME.accentPrimarySoft,
   },
-  chipBtnText: { color: '#E2E8F0', fontSize: 12, fontWeight: '600' },
+  chipBtnText: {
+    color: LIGHT_UI_THEME.textPrimary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  chipBtnTextActive: {
+    color: LIGHT_UI_THEME.accentPrimary,
+  },
   savedChip: {
-    backgroundColor: '#0F172A',
-    borderColor: '#22D3EE',
+    backgroundColor: LIGHT_UI_THEME.accentPrimarySoft,
+    borderColor: '#93C5FD',
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
-  savedChipTitle: { color: '#67E8F9', fontSize: 12, fontWeight: '700' },
+  savedChipTitle: {
+    color: LIGHT_UI_THEME.accentPrimary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
   savePlaceBox: {
-    backgroundColor: '#0F172A',
-    borderRadius: 8,
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    borderRadius: 12,
     padding: 10,
     gap: 8,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: LIGHT_UI_THEME.borderSubtle,
   },
   alertBanner: {
-    backgroundColor: '#991B1B',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 12,
-  },
-  alertText: { color: '#FEE2E2', fontWeight: '700', fontSize: 14 },
-  fallbackBanner: {
-    backgroundColor: '#854D0E',
-    borderColor: '#EAB308',
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderRadius: 8,
+    borderColor: '#FCA5A5',
+    borderRadius: 12,
     padding: 12,
     marginBottom: 12,
   },
-  fallbackText: { color: '#FEF08A', fontWeight: '700', fontSize: 13 },
+  alertText: { color: '#991B1B', fontWeight: '700', fontSize: 13 },
+  fallbackBanner: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FCD34D',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+  fallbackText: { color: '#92400E', fontWeight: '700', fontSize: 12 },
   inactivityCard: {
-    backgroundColor: '#78350F',
-    borderRadius: 8,
+    backgroundColor: '#FFFBEB',
+    borderColor: '#F59E0B',
+    borderWidth: 1,
+    borderRadius: 12,
     padding: 12,
     marginBottom: 12,
     gap: 8,
   },
-  inactivityText: { color: '#FEF3C7', fontWeight: '700', fontSize: 14 },
+  inactivityText: { color: '#92400E', fontWeight: '700', fontSize: 13 },
   safeCheckButton: {
-    backgroundColor: '#22C55E',
-    borderRadius: 6,
+    backgroundColor: '#059669',
+    borderRadius: 10,
     paddingVertical: 10,
     alignItems: 'center',
   },
-  safeCheckButtonText: { color: '#0F172A', fontWeight: '800', fontSize: 14 },
+  safeCheckButtonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
   card: {
-    backgroundColor: '#1E293B',
-    borderColor: '#334155',
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderColor: LIGHT_UI_THEME.borderSubtle,
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 14,
+    borderRadius: 16,
+    padding: 15,
     marginBottom: 14,
     gap: 10,
   },
-  cardTitle: { color: '#F8FAFC', fontSize: 15, fontWeight: '700' },
+  cardTitle: {
+    color: LIGHT_UI_THEME.textPrimary,
+    fontSize: 15,
+    fontWeight: '700',
+  },
   searchRow: { flexDirection: 'row', gap: 8 },
   searchInput: {
     flex: 1,
-    backgroundColor: '#0F172A',
-    borderColor: '#334155',
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    borderColor: LIGHT_UI_THEME.borderStrong,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    color: '#F8FAFC',
+    color: LIGHT_UI_THEME.textPrimary,
     fontSize: 13,
+    minHeight: 44,
   },
   searchButton: {
-    backgroundColor: '#38BDF8',
-    borderRadius: 8,
+    backgroundColor: LIGHT_UI_THEME.accentPrimary,
+    borderRadius: 10,
     paddingHorizontal: 16,
     justifyContent: 'center',
     alignItems: 'center',
+    minHeight: 44,
   },
-  searchButtonText: { color: '#0F172A', fontWeight: '800', fontSize: 13 },
+  searchButtonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
   resultsContainer: {
-    backgroundColor: '#0F172A',
-    borderColor: '#334155',
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderColor: LIGHT_UI_THEME.borderSubtle,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 10,
     overflow: 'hidden',
   },
   resultItem: {
-    padding: 10,
+    padding: 11,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: LIGHT_UI_THEME.borderSubtle,
   },
-  resultText: { color: '#CBD5E1', fontSize: 12 },
+  resultText: { color: LIGHT_UI_THEME.textPrimary, fontSize: 12 },
   routeButton: {
-    backgroundColor: '#38BDF8',
-    borderRadius: 8,
-    paddingVertical: 12,
+    backgroundColor: LIGHT_UI_THEME.accentPrimary,
+    borderRadius: 12,
+    paddingVertical: 13,
     alignItems: 'center',
     marginTop: 4,
+    minHeight: 46,
+    justifyContent: 'center',
   },
-  routeButtonText: { color: '#0F172A', fontWeight: '800', fontSize: 14 },
+  routeButtonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
   mapCard: {
-    backgroundColor: '#1E293B',
-    borderColor: '#334155',
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderColor: LIGHT_UI_THEME.borderSubtle,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 14,
     marginBottom: 16,
     gap: 12,
   },
-  mapContainer: {
-    height: 240,
+  mapToolbar: { flexDirection: 'row', gap: 6 },
+  mapToolBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    borderColor: LIGHT_UI_THEME.borderStrong,
+    borderWidth: 1,
     borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
+  mapToolBtnText: {
+    color: LIGHT_UI_THEME.textPrimary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  warnNotice: {
+    color: '#B45309',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  mapContainer: {
+    height: 260,
+    borderRadius: 12,
     overflow: 'hidden',
-    borderColor: '#334155',
+    borderColor: LIGHT_UI_THEME.borderSubtle,
     borderWidth: 1,
   },
   map: { flex: 1 },
   legendContainer: {
     gap: 8,
-    backgroundColor: '#0F172A',
-    borderRadius: 8,
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    borderRadius: 12,
     padding: 10,
   },
   legendItemSelectable: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    padding: 8,
-    borderRadius: 8,
+    gap: 10,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
     borderWidth: 1,
-    borderColor: 'transparent',
+    borderColor: LIGHT_UI_THEME.borderSubtle,
   },
   legendItemSelected: {
-    borderColor: '#38BDF8',
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    borderColor: LIGHT_UI_THEME.accentPrimary,
+    backgroundColor: LIGHT_UI_THEME.accentPrimarySoft,
   },
-  legendDot: { width: 10, height: 10, borderRadius: 5 },
-  legendText: { color: '#F8FAFC', fontSize: 12, fontWeight: '700' },
-  legendDetail: { color: '#94A3B8', fontSize: 12, marginTop: 2 },
+  legendDot: { width: 11, height: 11, borderRadius: 6 },
+  legendText: {
+    color: LIGHT_UI_THEME.textPrimary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  legendDetail: {
+    color: LIGHT_UI_THEME.textMuted,
+    fontSize: 12,
+    marginTop: 2,
+  },
   riskCard: {
-    backgroundColor: '#0F172A',
-    borderRadius: 8,
-    padding: 10,
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    borderRadius: 12,
+    padding: 12,
     gap: 4,
   },
-  riskHeader: { color: '#FBBF24', fontSize: 13, fontWeight: '700' },
-  riskFactor: { color: '#CBD5E1', fontSize: 12 },
+  riskHeader: {
+    color: '#B45309',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  riskFactor: { color: LIGHT_UI_THEME.textSecondary, fontSize: 12 },
   blackSpotWarn: {
-    color: '#EF4444',
+    color: '#DC2626',
     fontWeight: '700',
     fontSize: 13,
     marginVertical: 2,
@@ -1462,63 +2013,89 @@ const styles = StyleSheet.create({
     marginTop: 6,
     paddingTop: 6,
     borderTopWidth: 1,
-    borderTopColor: '#1E293B',
+    borderTopColor: LIGHT_UI_THEME.borderSubtle,
     gap: 2,
   },
-  collectiveTitle: { color: '#22D3EE', fontSize: 12, fontWeight: '700' },
-  collectiveDisclaimer: { color: '#94A3B8', fontSize: 11, fontStyle: 'italic' },
+  collectiveTitle: {
+    color: LIGHT_UI_THEME.accentCyan,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  collectiveDisclaimer: {
+    color: LIGHT_UI_THEME.textMuted,
+    fontSize: 11,
+    fontStyle: 'italic',
+  },
   buttons: { gap: 10 },
   startButton: {
-    backgroundColor: '#22C55E',
-    borderRadius: 10,
-    paddingVertical: 14,
+    backgroundColor: LIGHT_UI_THEME.accentSafety,
+    borderRadius: 12,
+    paddingVertical: 15,
     alignItems: 'center',
+    minHeight: 50,
+    justifyContent: 'center',
   },
   stopButton: {
-    backgroundColor: '#F59E0B',
-    borderRadius: 10,
+    backgroundColor: '#D97706',
+    borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',
+    minHeight: 48,
+    justifyContent: 'center',
   },
-  buttonText: { color: '#0F172A', fontWeight: '800', fontSize: 15 },
+  buttonText: { color: '#FFFFFF', fontWeight: '800', fontSize: 15 },
   mapButton: {
-    backgroundColor: '#1E293B',
-    borderColor: '#38BDF8',
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderColor: LIGHT_UI_THEME.accentPrimary,
     borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 12,
+    borderRadius: 12,
+    paddingVertical: 13,
     alignItems: 'center',
+    minHeight: 46,
+    justifyContent: 'center',
   },
-  mapButtonText: { color: '#38BDF8', fontWeight: '700', fontSize: 14 },
+  mapButtonText: {
+    color: LIGHT_UI_THEME.accentPrimary,
+    fontWeight: '700',
+    fontSize: 14,
+  },
   guardianNavButton: {
-    backgroundColor: '#1E293B',
-    borderColor: '#A855F7',
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderColor: LIGHT_UI_THEME.borderStrong,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
   },
-  guardianNavButtonText: { color: '#C084FC', fontWeight: '700', fontSize: 14 },
+  guardianNavButtonText: {
+    color: LIGHT_UI_THEME.textPrimary,
+    fontWeight: '700',
+    fontSize: 14,
+  },
   botButton: {
-    backgroundColor: '#172554',
-    borderColor: '#38BDF8',
+    backgroundColor: LIGHT_UI_THEME.accentPrimarySoft,
+    borderColor: '#93C5FD',
     borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 14,
+    borderRadius: 12,
+    paddingVertical: 13,
     alignItems: 'center',
   },
-  botButtonText: { color: '#E0F2FE', fontWeight: '800', fontSize: 15 },
+  botButtonText: {
+    color: LIGHT_UI_THEME.accentPrimary,
+    fontWeight: '700',
+    fontSize: 14,
+  },
   sosButton: {
-    backgroundColor: '#EF4444',
-    borderRadius: 10,
-    paddingVertical: 16,
+    backgroundColor: '#DC2626',
+    borderRadius: 12,
+    paddingVertical: 15,
     alignItems: 'center',
-    marginTop: 6,
+    marginTop: 4,
   },
   sosText: {
     color: '#FFFFFF',
     fontWeight: '900',
-    fontSize: 16,
+    fontSize: 15,
     letterSpacing: 1,
   },
 });

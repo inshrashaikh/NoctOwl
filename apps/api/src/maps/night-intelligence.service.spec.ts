@@ -465,4 +465,109 @@ describe('NightIntelligenceService', () => {
     expect(insights.topReportedLocations).toHaveLength(0);
     expect(insights.incidentTrendsByCategory).toHaveLength(0);
   });
+
+  it('emits circular HIGH_RISK, MODERATE_RISK, POSITIVE_INDICATOR (data-backed), and UNKNOWN_DATA zones', async () => {
+    const now = new Date();
+    osmService.getFeaturesInBbox.mockResolvedValue({
+      features: [
+        {
+          id: 'hosp-1',
+          category: FacilityCategory.HOSPITAL,
+          name: 'City Hospital',
+          lat: 19.882,
+          lon: 75.352,
+          verificationStatus: VerificationStatus.VERIFIED,
+          dataState: IntelligenceDataState.HISTORICAL,
+          openingHours: '24/7',
+          isAssistancePartner: false,
+          source: 'OpenStreetMap',
+          license: 'ODbL-1.0',
+          collectedAt: now,
+          confidence: 0.78,
+          coordinatePrecision: CoordinatePrecision.EXACT_GPS,
+        },
+        {
+          id: 'pol-1',
+          category: FacilityCategory.POLICE_STATION,
+          name: 'CIDCO Chowki',
+          lat: 19.8822,
+          lon: 75.3522,
+          verificationStatus: VerificationStatus.VERIFIED,
+          dataState: IntelligenceDataState.HISTORICAL,
+          openingHours: '24/7',
+          isAssistancePartner: false,
+          source: 'OpenStreetMap',
+          license: 'ODbL-1.0',
+          collectedAt: now,
+          confidence: 0.78,
+          coordinatePrecision: CoordinatePrecision.EXACT_GPS,
+        },
+        {
+          id: 'phar-1',
+          category: FacilityCategory.PHARMACY,
+          name: '24h Medical',
+          lat: 19.8824,
+          lon: 75.3524,
+          verificationStatus: VerificationStatus.VERIFIED,
+          dataState: IntelligenceDataState.HISTORICAL,
+          openingHours: '24/7',
+          isAssistancePartner: false,
+          source: 'OpenStreetMap',
+          license: 'ODbL-1.0',
+          collectedAt: now,
+          confidence: 0.78,
+          coordinatePrecision: CoordinatePrecision.EXACT_GPS,
+        },
+      ],
+      cacheStatus: 'HIT',
+    });
+
+    prisma.aurangabadRiskSegment.findMany.mockResolvedValue([
+      {
+        id: 'seg-high',
+        name: 'CBS Dark Alley',
+        geometry: {
+          type: 'LineString',
+          coordinates: [
+            [75.326, 19.8805],
+            [75.329, 19.882],
+          ],
+        },
+        riskLevel: 5,
+        nightRisk: true,
+        accidentCount: 12,
+        lighting: 'none',
+        createdAt: now,
+      },
+      {
+        id: 'seg-mod',
+        name: 'Jalna Road Transition',
+        geometry: {
+          type: 'Point',
+          coordinates: [75.362, 19.874],
+        },
+        riskLevel: 3,
+        nightRisk: true,
+        accidentCount: 6,
+        lighting: 'good',
+        createdAt: now,
+      },
+    ]);
+
+    const res = await service.getIntelligenceLayers({
+      lat: 19.8762,
+      lon: 75.3433,
+      radiusMeters: 3500,
+    });
+
+    const levels = new Set(res.layers.safetyZones.map((z) => z.zoneLevel));
+    expect(levels.has('HIGH_RISK')).toBe(true);
+    expect(levels.has('MODERATE_RISK')).toBe(true);
+    expect(levels.has('POSITIVE_INDICATOR')).toBe(true);
+    expect(levels.has('UNKNOWN_DATA')).toBe(true);
+    const unknownZone = res.layers.safetyZones.find(
+      (z) => z.zoneLevel === 'UNKNOWN_DATA',
+    );
+    expect(unknownZone?.explanation).toContain('not safe');
+  });
 });

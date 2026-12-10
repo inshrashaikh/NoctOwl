@@ -12,7 +12,10 @@ import {
   VerificationStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { isWithinSupportedCoverage } from '../routing/geography.util';
+import {
+  CHHATRAPATI_SAMBHAJINAGAR_BOUNDS,
+  isWithinSupportedCoverage,
+} from '../routing/geography.util';
 import {
   QueryIntelligenceLayersDto,
   QuerySafeHavensDto,
@@ -29,6 +32,7 @@ import type {
   ProvenanceSummary,
   SafeHavenItem,
   SafeHavensResponse,
+  SafetyZoneFeature,
   TimeOfDayFilter,
   TimePresetFilter,
   WorkforceContextFilter,
@@ -46,21 +50,23 @@ import {
 export const MIN_AGGREGATION_THRESHOLD = 5;
 const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 
-const SAFE_HAVEN_CATEGORIES: FacilityCategory[] = [
-  FacilityCategory.HOSPITAL,
-  FacilityCategory.CLINIC,
-  FacilityCategory.POLICE_STATION,
-  FacilityCategory.PHARMACY,
-  FacilityCategory.PETROL_PUMP,
-  FacilityCategory.BUSINESS_24_7,
-  FacilityCategory.ASSISTANCE_PARTNER,
-];
-
 const EMERGENCY_CATEGORIES: FacilityCategory[] = [
   FacilityCategory.HOSPITAL,
   FacilityCategory.CLINIC,
   FacilityCategory.POLICE_STATION,
+];
+
+const SAFE_HAVEN_POI_CATEGORIES: FacilityCategory[] = [
   FacilityCategory.PHARMACY,
+  FacilityCategory.PETROL_PUMP,
+  FacilityCategory.BUSINESS_24_7,
+  FacilityCategory.ASSISTANCE_PARTNER,
+  FacilityCategory.PUBLIC_TOILET,
+];
+
+const SAFE_HAVEN_CATEGORIES: FacilityCategory[] = [
+  ...EMERGENCY_CATEGORIES,
+  ...SAFE_HAVEN_POI_CATEGORIES,
 ];
 
 const TRANSIT_CATEGORIES: FacilityCategory[] = [
@@ -166,6 +172,14 @@ export class NightIntelligenceService {
       now,
     });
 
+    const safetyZones = this.buildSafetyZones({
+      bbox,
+      osmFeatures: osmResult.features,
+      reports,
+      riskSegments,
+      now,
+    });
+
     const centerLat = (bbox.minLat + bbox.maxLat) / 2;
     const centerLon = (bbox.minLon + bbox.maxLon) / 2;
     const withinPrimaryCityBounds = isWithinSupportedCoverage(
@@ -262,6 +276,7 @@ export class NightIntelligenceService {
           source:
             'NoctOwl Corridor Lighting Seed + OpenStreetMap (Infrastructure Proxy)',
         },
+        safetyZones,
       },
       markers,
       provenance,
@@ -300,6 +315,7 @@ export class NightIntelligenceService {
       const isOpenNow = evaluateOpeningHours(feature.openingHours, now);
       if (query.openNowOnly && isOpenNow !== true) continue;
 
+      const { address, phone } = this.extractTagDetails(feature.rawTags);
       havens.push({
         id: feature.id,
         name: feature.name,
@@ -320,6 +336,8 @@ export class NightIntelligenceService {
         lastUpdatedAt: feature.collectedAt.toISOString(),
         confidence: feature.confidence,
         coordinatePrecision: feature.coordinatePrecision,
+        ...(address ? { address } : {}),
+        ...(phone ? { phone } : {}),
       });
     }
 
@@ -1021,16 +1039,14 @@ export class NightIntelligenceService {
       if (params.query.openNowOnly && isOpenNow !== true) continue;
 
       let layerType: IntelligenceLayerKey | null = null;
-      if (
-        EMERGENCY_CATEGORIES.includes(f.category) &&
-        params.enabledLayers.has('EMERGENCY_FACILITIES')
-      ) {
-        layerType = 'EMERGENCY_FACILITIES';
-      } else if (
-        SAFE_HAVEN_CATEGORIES.includes(f.category) &&
-        params.enabledLayers.has('SAFE_HAVEN_POINTS')
-      ) {
-        layerType = 'SAFE_HAVEN_POINTS';
+      if (EMERGENCY_CATEGORIES.includes(f.category)) {
+        if (params.enabledLayers.has('EMERGENCY_FACILITIES')) {
+          layerType = 'EMERGENCY_FACILITIES';
+        }
+      } else if (SAFE_HAVEN_POI_CATEGORIES.includes(f.category)) {
+        if (params.enabledLayers.has('SAFE_HAVEN_POINTS')) {
+          layerType = 'SAFE_HAVEN_POINTS';
+        }
       } else if (
         TRANSIT_CATEGORIES.includes(f.category) &&
         params.enabledLayers.has('PUBLIC_TRANSPORT_POINTS')
@@ -1046,15 +1062,11 @@ export class NightIntelligenceService {
         params.enabledLayers.has('LIGHTING_COVERAGE')
       ) {
         layerType = 'LIGHTING_COVERAGE';
-      } else if (
-        f.category === FacilityCategory.PUBLIC_TOILET &&
-        params.enabledLayers.has('SAFE_HAVEN_POINTS')
-      ) {
-        layerType = 'SAFE_HAVEN_POINTS';
       }
 
       if (!layerType) continue;
 
+      const { address, phone } = this.extractTagDetails(f.rawTags);
       markers.push({
         id: f.id,
         name: f.name,
@@ -1075,6 +1087,8 @@ export class NightIntelligenceService {
         coverageNote:
           f.limitations ||
           'OpenStreetMap POI; verify opening hours on site.',
+        ...(address ? { address } : {}),
+        ...(phone ? { phone } : {}),
       });
     }
 
@@ -1259,6 +1273,39 @@ export class NightIntelligenceService {
     return hazards.sort((a, b) => b.count - a.count).slice(0, 8);
   }
 
+  private extractTagDetails(rawTags: unknown): {
+    address: string | null;
+    phone: string | null;
+  } {
+    if (!rawTags || typeof rawTags !== 'object' || Array.isArray(rawTags)) {
+      return { address: null, phone: null };
+    }
+    const tags = rawTags as Record<string, unknown>;
+    const full = tags['addr:full'];
+    if (typeof full === 'string' && full.trim().length > 0) {
+      const phone =
+        (typeof tags['contact:phone'] === 'string' && tags['contact:phone']) ||
+        (typeof tags.phone === 'string' && tags.phone) ||
+        null;
+      return { address: full.trim(), phone: phone?.trim() || null };
+    }
+    const parts = [
+      tags['addr:housename'],
+      tags['addr:housenumber'],
+      tags['addr:street'],
+      tags['addr:suburb'] ?? tags['addr:neighbourhood'],
+      tags['addr:city'],
+    ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+    const phone =
+      (typeof tags['contact:phone'] === 'string' && tags['contact:phone']) ||
+      (typeof tags.phone === 'string' && tags.phone) ||
+      null;
+    return {
+      address: parts.length > 0 ? parts.join(', ') : null,
+      phone: phone?.trim() || null,
+    };
+  }
+
   private extractRepresentativePoint(
     geometry: unknown,
   ): { lat: number; lon: number } | null {
@@ -1299,6 +1346,338 @@ export class NightIntelligenceService {
   private getIstHour(date: Date): number {
     const ist = new Date(date.getTime() + IST_OFFSET_MS);
     return ist.getUTCHours();
+  }
+
+  private buildSafetyZones(params: {
+    bbox: IntelligenceBoundingBox;
+    osmFeatures: CachedMapFeature[];
+    reports: CommunityReport[];
+    riskSegments: Array<{
+      id: string;
+      name: string;
+      geometry: unknown;
+      riskLevel: number;
+      nightRisk: boolean;
+      accidentCount: number;
+      lighting: string | null;
+      createdAt: Date;
+    }>;
+    now: Date;
+  }): SafetyZoneFeature[] {
+    const zones: SafetyZoneFeature[] = [];
+    const { bbox, osmFeatures, reports, riskSegments, now } = params;
+
+    const addIfSpaced = (
+      candidate: SafetyZoneFeature,
+      minSpacingMeters: number,
+    ): boolean => {
+      const tooClose = zones.some(
+        (z) =>
+          z.zoneLevel === candidate.zoneLevel &&
+          haversineMeters(z.lat, z.lon, candidate.lat, candidate.lon) <
+            minSpacingMeters,
+      );
+      if (tooClose) return false;
+      zones.push(candidate);
+      return true;
+    };
+
+    const normalizeLighting = (
+      val: string | null | undefined,
+    ): 'good' | 'poor' | 'none' | 'unknown' => {
+      if (val === 'good' || val === 'poor' || val === 'none') return val;
+      return 'unknown';
+    };
+
+    // 1. Seeded Risk Corridors & Black Spots -> Circular High / Moderate Risk Zones
+    for (const seg of riskSegments) {
+      const geo = seg.geometry as {
+        type?: string;
+        coordinates?: unknown;
+      } | null;
+      if (!geo || !Array.isArray(geo.coordinates)) continue;
+
+      const isHigh = seg.riskLevel >= 4;
+      const zoneLevel = isHigh ? 'HIGH_RISK' : 'MODERATE_RISK';
+      const lightingStatus = normalizeLighting(seg.lighting);
+
+      if (geo.type === 'Point') {
+        const lon = Number(geo.coordinates[0]);
+        const lat = Number(geo.coordinates[1]);
+        if (!this.pointInBbox(lat, lon, bbox)) continue;
+        addIfSpaced(
+          {
+            id: `zone:blackspot:${seg.id}`,
+            name: seg.name,
+            zoneLevel,
+            lat,
+            lon,
+            radiusMeters: isHigh ? 260 : 220,
+            severity: seg.riskLevel >= 5 ? 'CRITICAL' : isHigh ? 'HIGH' : 'MODERATE',
+            source: 'Aurangabad Risk & Black Spot Baseline',
+            verificationStatus: VerificationStatus.PARTIAL,
+            dataState: IntelligenceDataState.HISTORICAL,
+            coordinatePrecision: CoordinatePrecision.APPROXIMATE_JUNCTION,
+            lastUpdatedAt: seg.createdAt.toISOString(),
+            explanation: `Historical incident zone (${seg.accidentCount} recorded incidents; lighting: ${lightingStatus}). Approximate junction radius.`,
+            lightingStatus,
+            accidentCount: seg.accidentCount,
+          },
+          220,
+        );
+      } else if (geo.type === 'LineString') {
+        const coords = geo.coordinates
+          .filter(
+            (pair): pair is [number, number] =>
+              Array.isArray(pair) && pair.length >= 2,
+          )
+          .map((pair): [number, number] => [Number(pair[0]), Number(pair[1])]);
+
+        const inBoxPoints = coords.filter(([lon, lat]) =>
+          this.pointInBbox(lat, lon, bbox),
+        );
+        if (inBoxPoints.length === 0) continue;
+
+        inBoxPoints.forEach(([lon, lat], idx) => {
+          addIfSpaced(
+            {
+              id: `zone:corridor:${seg.id}:${idx}`,
+              name: seg.name,
+              zoneLevel,
+              lat,
+              lon,
+              radiusMeters: isHigh ? 280 : 240,
+              severity:
+                seg.riskLevel >= 5 ? 'CRITICAL' : isHigh ? 'HIGH' : 'MODERATE',
+              source: 'NoctOwl Chhatrapati Sambhajinagar Corridor Seed',
+              verificationStatus: VerificationStatus.PARTIAL,
+              dataState: IntelligenceDataState.HISTORICAL,
+              coordinatePrecision: CoordinatePrecision.STREET_SEGMENT,
+              lastUpdatedAt: seg.createdAt.toISOString(),
+              explanation: `Corridor risk baseline (${seg.accidentCount} recorded incidents; lighting: ${lightingStatus}). Represented as a circular zone over corridor nodes.`,
+              lightingStatus,
+              accidentCount: seg.accidentCount,
+            },
+            300,
+          );
+        });
+      }
+    }
+
+    // 2. Non-Disputed Community Reports -> Anonymized High / Moderate Zones
+    for (const r of reports) {
+      if (r.moderationStatus === ReportModerationStatus.DISPUTED) continue;
+      const isHigh = r.severity === 'CRITICAL' || r.severity === 'HIGH';
+      const categoryLabel = r.category.replace(/_/g, ' ');
+      addIfSpaced(
+        {
+          id: `zone:report:${r.id}`,
+          name: `Reported ${categoryLabel}`,
+          zoneLevel: isHigh ? 'HIGH_RISK' : 'MODERATE_RISK',
+          lat: r.lat,
+          lon: r.lon,
+          radiusMeters: isHigh ? 220 : 180,
+          severity: r.severity === 'MEDIUM' ? 'MODERATE' : r.severity,
+          source: r.source,
+          verificationStatus:
+            r.moderationStatus === ReportModerationStatus.VERIFIED
+              ? VerificationStatus.VERIFIED
+              : VerificationStatus.UNVERIFIED,
+          dataState: IntelligenceDataState.REPORTED,
+          coordinatePrecision: r.coordinatePrecision,
+          lastUpdatedAt: r.updatedAt.toISOString(),
+          explanation: `${r.moderationStatus === ReportModerationStatus.VERIFIED ? 'Verified' : 'Unverified'} community safety report (${r.confirmationCount} confirmation(s)). Reporter details are withheld.`,
+          supportingCount: r.confirmationCount,
+        },
+        180,
+      );
+    }
+
+    // 3. OSM Road Hazards (construction / lit=no) -> Risk Zones
+    for (const f of osmFeatures) {
+      if (f.category !== FacilityCategory.ROAD_HAZARD) continue;
+      const tags = (f.rawTags ?? {}) as Record<string, unknown>;
+      const isUnlit = tags.lit === 'no';
+      addIfSpaced(
+        {
+          id: `zone:hazard:${f.id}`,
+          name: f.name,
+          zoneLevel: isUnlit ? 'HIGH_RISK' : 'MODERATE_RISK',
+          lat: f.lat,
+          lon: f.lon,
+          radiusMeters: 180,
+          severity: isUnlit ? 'HIGH' : 'MODERATE',
+          source: f.source,
+          verificationStatus: f.verificationStatus,
+          dataState: f.dataState,
+          coordinatePrecision: f.coordinatePrecision,
+          lastUpdatedAt: f.collectedAt.toISOString(),
+          explanation:
+            f.limitations ||
+            'OpenStreetMap road hazard / unlit tag; corridor vigilance advised.',
+          lightingStatus: isUnlit ? 'none' : 'unknown',
+        },
+        200,
+      );
+    }
+
+    // 4. Positive Safety Indicators (Strictly data-backed by emergency POIs / OSM lit=yes)
+    const positiveAnchors = osmFeatures.filter(
+      (f) =>
+        EMERGENCY_CATEGORIES.includes(f.category) ||
+        SAFE_HAVEN_POI_CATEGORIES.includes(f.category) ||
+        f.category === FacilityCategory.STREETLIGHT,
+    );
+    const byCell = new Map<string, CachedMapFeature[]>();
+    for (const f of positiveAnchors) {
+      const cid = toGridCellId(f.lat, f.lon);
+      const list = byCell.get(cid) ?? [];
+      list.push(f);
+      byCell.set(cid, list);
+    }
+
+    for (const [cid, list] of byCell.entries()) {
+      const hasEmergencyPresence = list.some(
+        (f) =>
+          f.category === FacilityCategory.POLICE_STATION ||
+          f.category === FacilityCategory.HOSPITAL ||
+          f.category === FacilityCategory.STREETLIGHT,
+      );
+      if (!hasEmergencyPresence || list.length < 3) continue;
+
+      const avgLat =
+        list.reduce((acc, item) => acc + item.lat, 0) / list.length;
+      const avgLon =
+        list.reduce((acc, item) => acc + item.lon, 0) / list.length;
+
+      const overlapsHighRisk = zones.some(
+        (z) =>
+          z.zoneLevel === 'HIGH_RISK' &&
+          haversineMeters(z.lat, z.lon, avgLat, avgLon) < 250,
+      );
+      if (overlapsHighRisk) continue;
+
+      const emergencyCount = list.filter((f) =>
+        EMERGENCY_CATEGORIES.includes(f.category),
+      ).length;
+      const anchorName = list[0]?.name || 'Emergency & 24/7 Support Cluster';
+
+      addIfSpaced(
+        {
+          id: `zone:positive:${cid}`,
+          name: `Support Cluster (${anchorName})`,
+          zoneLevel: 'POSITIVE_INDICATOR',
+          lat: Number(avgLat.toFixed(6)),
+          lon: Number(avgLon.toFixed(6)),
+          radiusMeters: 260,
+          severity: 'LOW',
+          source: 'OpenStreetMap Verified Facility Cluster',
+          verificationStatus: VerificationStatus.VERIFIED,
+          dataState: IntelligenceDataState.AGGREGATED,
+          coordinatePrecision: CoordinatePrecision.GRID_CELL_500M,
+          lastUpdatedAt: now.toISOString(),
+          explanation: `Positive support indicator backed by ${list.length} OpenStreetMap facilities (${emergencyCount} emergency). Presence of facilities reduces response time but does not guarantee zero risk.`,
+          lightingStatus: list.some(
+            (f) => f.category === FacilityCategory.STREETLIGHT,
+          )
+            ? 'good'
+            : 'unknown',
+          supportingCount: list.length,
+        },
+        360,
+      );
+    }
+
+    for (const f of osmFeatures) {
+      if (f.category !== FacilityCategory.STREETLIGHT) continue;
+      const nearRisk = zones.some(
+        (z) =>
+          z.zoneLevel === 'HIGH_RISK' &&
+          haversineMeters(z.lat, z.lon, f.lat, f.lon) < 240,
+      );
+      if (nearRisk) continue;
+      addIfSpaced(
+        {
+          id: `zone:lit:${f.id}`,
+          name: f.name || 'Lit Corridor Indicator',
+          zoneLevel: 'POSITIVE_INDICATOR',
+          lat: f.lat,
+          lon: f.lon,
+          radiusMeters: 170,
+          severity: 'LOW',
+          source: f.source,
+          verificationStatus: f.verificationStatus,
+          dataState: f.dataState,
+          coordinatePrecision: f.coordinatePrecision,
+          lastUpdatedAt: f.collectedAt.toISOString(),
+          explanation:
+            'OpenStreetMap lit=yes / street_lamp tag indicating mapped lighting.',
+          lightingStatus: 'good',
+          supportingCount: 1,
+        },
+        260,
+      );
+    }
+
+    // 5. Unknown-Data Areas (Missing data != Safe; never label empty coverage safe)
+    const minLat = Math.max(bbox.minLat, CHHATRAPATI_SAMBHAJINAGAR_BOUNDS.minLat);
+    const maxLat = Math.min(bbox.maxLat, CHHATRAPATI_SAMBHAJINAGAR_BOUNDS.maxLat);
+    const minLon = Math.max(bbox.minLon, CHHATRAPATI_SAMBHAJINAGAR_BOUNDS.minLon);
+    const maxLon = Math.min(bbox.maxLon, CHHATRAPATI_SAMBHAJINAGAR_BOUNDS.maxLon);
+
+    if (maxLat > minLat && maxLon > minLon) {
+      const stepDeg = 0.011;
+      let unknownAdded = 0;
+      for (
+        let lat = minLat + stepDeg * 0.45;
+        lat <= maxLat - stepDeg * 0.25 && unknownAdded < 14;
+        lat += stepDeg
+      ) {
+        for (
+          let lon = minLon + stepDeg * 0.45;
+          lon <= maxLon - stepDeg * 0.25 && unknownAdded < 14;
+          lon += stepDeg
+        ) {
+          const hasNearbyZone = zones.some(
+            (z) =>
+              z.zoneLevel !== 'UNKNOWN_DATA' &&
+              haversineMeters(z.lat, z.lon, lat, lon) < 550,
+          );
+          if (hasNearbyZone) continue;
+
+          const hasNearbySupport = positiveAnchors.some(
+            (p) => haversineMeters(p.lat, p.lon, lat, lon) < 420,
+          );
+          if (hasNearbySupport) continue;
+
+          if (
+            addIfSpaced(
+              {
+                id: `zone:unknown:${lat.toFixed(4)}:${lon.toFixed(4)}`,
+                name: 'Unverified / Sparse Safety Coverage',
+                zoneLevel: 'UNKNOWN_DATA',
+                lat: Number(lat.toFixed(6)),
+                lon: Number(lon.toFixed(6)),
+                radiusMeters: 400,
+                severity: 'UNKNOWN',
+                source: 'NoctOwl Coverage Audit',
+                verificationStatus: VerificationStatus.UNVERIFIED,
+                dataState: IntelligenceDataState.UNAVAILABLE,
+                coordinatePrecision: CoordinatePrecision.GRID_CELL_500M,
+                lastUpdatedAt: now.toISOString(),
+                explanation:
+                  'Insufficient data: no audited corridors, community reports, or dense emergency facilities are verified here yet. Missing data is not safe.',
+              },
+              850,
+            )
+          ) {
+            unknownAdded += 1;
+          }
+        }
+      }
+    }
+
+    return zones;
   }
 
   private matchesTimeOfDay(date: Date, filters: TimeOfDayFilter[]): boolean {

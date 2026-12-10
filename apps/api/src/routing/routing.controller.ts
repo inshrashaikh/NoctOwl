@@ -17,6 +17,7 @@ import {
 } from '@nestjs/swagger';
 import {
   IsArray,
+  IsIn,
   IsNumber,
   IsOptional,
   IsString,
@@ -98,6 +99,22 @@ export class SelectRouteDto {
   legs!: SelectRouteLegDto[];
 }
 
+export class ReplanRouteDto {
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  currentLat!: number;
+
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  currentLon!: number;
+
+  @IsOptional()
+  @IsIn(['safety_prioritized', 'balanced', 'shortest'])
+  selectedKind?: 'safety_prioritized' | 'balanced' | 'shortest';
+}
+
 @ApiTags('Routing')
 @ApiBearerAuth()
 @Controller('trips/:tripId')
@@ -147,6 +164,27 @@ export class RoutingController {
       user.userId,
       dto.legs,
       dto.routeSummary,
+    );
+  }
+
+  @Post('replan')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Recalculate safety-prioritized route from current GPS without overwriting original trip start',
+  })
+  @ApiResponse({ status: 200, description: 'Replanned route returned and cached' })
+  replanRoute(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', new ParseUUIDPipe()) tripId: string,
+    @Body() dto: ReplanRouteDto,
+  ): Promise<SafeRouteResult> {
+    return this.routingService.replanRouteFromPosition(
+      tripId,
+      user.userId,
+      dto.currentLat,
+      dto.currentLon,
+      dto.selectedKind,
     );
   }
 

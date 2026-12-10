@@ -1129,7 +1129,7 @@ const styles = StyleSheet.create({
     borderColor: NOCTOWL_THEME.emerald,
   },
   chipText: { color: NOCTOWL_THEME.textSecondary, fontSize: 12, fontWeight: '600' },
-  chipTextActive: { color: '#6EE7B7' },
+  chipTextActive: { color: '#047857', fontWeight: '700' },
   activeAlertBox: {
     backgroundColor: NOCTOWL_THEME.crimsonTint,
     borderWidth: 1,
@@ -1172,7 +1172,7 @@ const styles = StyleSheet.create({
     borderColor: NOCTOWL_THEME.emerald,
   },
   tabBtnText: { color: NOCTOWL_THEME.textSecondary, fontSize: 13, fontWeight: '700' },
-  tabBtnTextActive: { color: '#6EE7B7' },
+  tabBtnTextActive: { color: '#047857', fontWeight: '700' },
   listGap: { gap: 8 },
   itemBox: {
     backgroundColor: NOCTOWL_THEME.bgSurface,
@@ -1206,12 +1206,12 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   auditLine: {
-    color: '#7DD3FC',
+    color: '#1D4ED8',
     fontSize: 11,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
-  inlineActions: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  inlineActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   inlineBtn: {
     minHeight: 48,
     paddingHorizontal: 14,
