@@ -219,7 +219,6 @@ function SafetyMapLayersInner({
             ],
             'icon-allow-overlap': false,
             'icon-ignore-placement': false,
-            'icon-padding': 5,
             'symbol-sort-key': 1,
             'text-field': preferences.showLabels
               ? ['step', ['zoom'], '', 13.5, ['get', 'name']]
@@ -258,7 +257,6 @@ function SafetyMapLayersInner({
             ],
             'icon-allow-overlap': false,
             'icon-ignore-placement': false,
-            'icon-padding': 5,
             'symbol-sort-key': 2,
             'text-field': preferences.showLabels
               ? ['step', ['zoom'], '', 14, ['get', 'name']]
