@@ -152,7 +152,7 @@ describe('RoutingService', () => {
           { lat: 13.1986, lon: 77.7066 },
         ],
         costing: 'auto',
-        directions_type: 'maneuvers',
+        directions_type: 'instructions',
         directions_options: { units: 'kilometers', language: 'en-US' },
       });
       expect(prisma.routeCache.upsert).toHaveBeenCalledWith({

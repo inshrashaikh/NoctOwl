@@ -307,6 +307,8 @@ export function DrawerGlyphIcon({
     | 'role'
     | 'trips'
     | 'completed'
+    | 'plus'
+    | 'navigation'
     | 'shield'
     | 'phone'
     | 'bot'
@@ -538,6 +540,41 @@ export function DrawerGlyphIcon({
           <View style={{ width: 2.5, height: 2.5, borderRadius: 1.5, backgroundColor: color }} />
           <View style={{ width: 2.5, height: 2.5, borderRadius: 1.5, backgroundColor: color }} />
         </View>
+      </View>
+    );
+  }
+  if (kind === 'plus') {
+    return (
+      <View style={[styles.centerBox, { width: size, height: size }]}>
+        <View style={{ width: Math.round(size * 0.68), height: 2, borderRadius: 1, backgroundColor: color, position: 'absolute' }} />
+        <View style={{ width: 2, height: Math.round(size * 0.68), borderRadius: 1, backgroundColor: color, position: 'absolute' }} />
+      </View>
+    );
+  }
+  if (kind === 'navigation') {
+    return (
+      <View style={[styles.centerBox, { width: size, height: size }]}>
+        <View
+          style={{
+            width: Math.round(size * 0.56),
+            height: Math.round(size * 0.56),
+            borderTopWidth: 2.2,
+            borderRightWidth: 2.2,
+            borderColor: color,
+            transform: [{ rotate: '45deg' }, { translateX: -1 }],
+          }}
+        />
+        <View
+          style={{
+            width: 6,
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: color,
+            position: 'absolute',
+            left: 2,
+            bottom: 3,
+          }}
+        />
       </View>
     );
   }

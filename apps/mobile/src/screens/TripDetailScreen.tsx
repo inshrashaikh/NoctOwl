@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -52,6 +53,7 @@ import {
 } from '../api/users';
 import { extractRouteCoordinates } from '../bot/routeDeviation';
 import {
+  CompassRecenterIcon,
   LayersStackIcon,
   ThemeToggleIcon,
 } from '../components/icons/NavIcons';
@@ -103,6 +105,12 @@ const SAVED_CATEGORIES: Array<{ value: SavedPlaceCategory; label: string }> = [
   { value: 'HOSPITAL', label: 'Hospital' },
   { value: 'FAVORITE', label: 'Favorite' },
 ];
+
+function formatEtaClock(etaMinutes?: number | null): string | null {
+  if (!etaMinutes || !Number.isFinite(etaMinutes)) return null;
+  const arrival = new Date(Date.now() + Math.max(1, etaMinutes) * 60_000);
+  return arrival.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
 
 interface PlaceOption {
   label: string;
@@ -171,6 +179,12 @@ export function TripDetailScreen({
   const [styleFallbackTier, setStyleFallbackTier] = useState<0 | 1 | 2>(0);
 
   const cameraRef = useRef<CameraRef>(null);
+  const expandedCameraRef = useRef<CameraRef>(null);
+  const mapZoomRef = useRef<number>(12.5);
+  const lastPreviewAutoKeyRef = useRef<string | null>(null);
+
+  const [isMapExpanded, setIsMapExpanded] = useState<boolean>(false);
+  const [mapTouching, setMapTouching] = useState<boolean>(false);
 
   // Origin state (GPS + manual fallback)
   const [originCoords, setOriginCoords] = useState<PlaceOption | null>(null);
@@ -418,6 +432,95 @@ export function TripDetailScreen({
     loadSavedPlaces,
   ]);
 
+  const getActiveCamera = useCallback(
+    () => (isMapExpanded ? expandedCameraRef.current : cameraRef.current),
+    [isMapExpanded],
+  );
+
+  const fitBoundsOnCamera = useCallback(
+    (
+      targetCam: CameraRef | null,
+      pts: [number, number][],
+      padding = { top: 44, right: 44, bottom: 44, left: 44 },
+    ) => {
+      if (!targetCam || pts.length === 0) return;
+      if (pts.length === 1) {
+        targetCam.easeTo({
+          center: pts[0],
+          zoom: 14.2,
+          duration: 380,
+        });
+        return;
+      }
+      let minLon = Infinity;
+      let maxLon = -Infinity;
+      let minLat = Infinity;
+      let maxLat = -Infinity;
+      for (const [lon, lat] of pts) {
+        if (lon < minLon) minLon = lon;
+        if (lon > maxLon) maxLon = lon;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+      }
+      if (!Number.isFinite(minLon) || !Number.isFinite(minLat)) return;
+      const padLon = Math.max(0.004, (maxLon - minLon) * 0.16);
+      const padLat = Math.max(0.004, (maxLat - minLat) * 0.16);
+      targetCam.fitBounds(
+        [minLon - padLon, minLat - padLat, maxLon + padLon, maxLat + padLat],
+        { padding, duration: 420 },
+      );
+    },
+    [],
+  );
+
+  const handleRecenterMap = useCallback(
+    (preferExpanded?: boolean) => {
+      const targetCam =
+        preferExpanded ?? isMapExpanded
+          ? expandedCameraRef.current
+          : cameraRef.current;
+      const pts: [number, number][] = [];
+      if (originCoords) pts.push([originCoords.lon, originCoords.lat]);
+      if (selectedDestination) {
+        pts.push([selectedDestination.lon, selectedDestination.lat]);
+      }
+      for (const p of plannedRouteCoords) pts.push([p.lon, p.lat]);
+      for (const t of recordedTrail) pts.push([t.lon, t.lat]);
+      if (pts.length > 0) {
+        fitBoundsOnCamera(
+          targetCam,
+          pts,
+          preferExpanded ?? isMapExpanded
+            ? { top: 120, right: 64, bottom: 230, left: 40 }
+            : { top: 36, right: 36, bottom: 36, left: 36 },
+        );
+      } else {
+        targetCam?.easeTo({
+          center: SAMBHAJINAGAR_CENTER,
+          zoom: 13,
+          duration: 380,
+        });
+      }
+    },
+    [
+      isMapExpanded,
+      originCoords,
+      selectedDestination,
+      plannedRouteCoords,
+      recordedTrail,
+      fitBoundsOnCamera,
+    ],
+  );
+
+  const handleZoomDelta = useCallback(
+    (delta: number) => {
+      const nextZoom = Math.max(9, Math.min(18, mapZoomRef.current + delta));
+      mapZoomRef.current = nextZoom;
+      getActiveCamera()?.zoomTo(nextZoom, { duration: 240 });
+    },
+    [getActiveCamera],
+  );
+
   // Fetch nearby map highlights (Hospitals, Police, Black Spots) for preview & completed view
   const mapCenter = useMemo<[number, number]>(() => {
     if (selectedDestination) {
@@ -570,12 +673,17 @@ export function TripDetailScreen({
     }
   };
 
-  const handleSelectOrigin = (item: PlaceOption) => {
+    const handleSelectOrigin = (item: PlaceOption) => {
     setOriginCoords(item);
     setOriginQuery(item.label);
     setOriginResults([]);
     setShowManualOrigin(false);
     setMapPickMode(null);
+    getActiveCamera()?.easeTo({
+      center: [item.lon, item.lat],
+      zoom: Math.max(13.5, mapZoomRef.current),
+      duration: 380,
+    });
   };
 
   const handleSelectDestination = (item: PlaceOption) => {
@@ -583,6 +691,18 @@ export function TripDetailScreen({
     setDestinationQuery(item.label);
     setGeocodeResults([]);
     setMapPickMode(null);
+    if (originCoords) {
+      fitBoundsOnCamera(getActiveCamera(), [
+        [originCoords.lon, originCoords.lat],
+        [item.lon, item.lat],
+      ]);
+    } else {
+      getActiveCamera()?.easeTo({
+        center: [item.lon, item.lat],
+        zoom: 14,
+        duration: 380,
+      });
+    }
   };
 
   const handleSaveDestinationPlace = async (): Promise<void> => {
@@ -695,6 +815,22 @@ export function TripDetailScreen({
       );
       if (recDecoded.length > 0) {
         setPlannedRouteCoords(recDecoded.map(([lon, lat]) => ({ lat, lon })));
+        fitBoundsOnCamera(
+          getActiveCamera(),
+          [
+            [originCoords.lon, originCoords.lat],
+            [selectedDestination.lon, selectedDestination.lat],
+            ...recDecoded.filter((_, i) => i % 4 === 0),
+          ],
+          isMapExpanded
+            ? { top: 120, right: 64, bottom: 230, left: 40 }
+            : { top: 36, right: 36, bottom: 36, left: 36 },
+        );
+      } else {
+        fitBoundsOnCamera(getActiveCamera(), [
+          [originCoords.lon, originCoords.lat],
+          [selectedDestination.lon, selectedDestination.lat],
+        ]);
       }
       void cacheTripRouteLocally(tripId, {
         trip: {
@@ -721,7 +857,38 @@ export function TripDetailScreen({
     }
   };
 
+  // Auto-calculate Route Preview alternatives when Origin + Destination are chosen (stays in Preview mode; never auto-starts active navigation)
+  useEffect(() => {
+    if (
+      isCompletedOrCancelled ||
+      !originCoords ||
+      !selectedDestination ||
+      loadingRoute
+    ) {
+      return;
+    }
+    const key = `${originCoords.lat.toFixed(4)},${originCoords.lon.toFixed(4)}->${selectedDestination.lat.toFixed(4)},${selectedDestination.lon.toFixed(4)}`;
+    if (lastPreviewAutoKeyRef.current === key) {
+      return;
+    }
+    lastPreviewAutoKeyRef.current = key;
+    void handleFindSafeRoute();
+  }, [
+    isCompletedOrCancelled,
+    originCoords,
+    selectedDestination,
+    loadingRoute,
+    handleFindSafeRoute,
+  ]);
+
   const handleStartNavigation = async (): Promise<void> => {
+    if (trip?.status === 'PLANNED' && !selectedDestination) {
+      Alert.alert(
+        'Destination Required',
+        'Search, pick a Saved Place, or tap the map to select your destination before starting navigation.',
+      );
+      return;
+    }
     try {
       if (activeAlternative) {
         await selectTripRoute(tripId, {
@@ -884,13 +1051,16 @@ export function TripDetailScreen({
 
   const handlePressSafetyCluster = useCallback(
     (lon: number, lat: number) => {
-      cameraRef.current?.easeTo({
+      const targetCam = isMapExpanded
+        ? expandedCameraRef.current
+        : cameraRef.current;
+      targetCam?.easeTo({
         center: [lon, lat],
         zoom: 15,
         duration: 300,
       });
     },
-    [],
+    [isMapExpanded],
   );
 
   const selectedPointsGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
@@ -927,6 +1097,15 @@ export function TripDetailScreen({
     return { type: 'FeatureCollection', features };
   }, [originCoords, selectedDestination, trip?.title, isCompletedOrCancelled]);
 
+  useEffect(() => {
+    if (!isMapExpanded) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setIsMapExpanded(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [isMapExpanded]);
+
   const completedSummary = useMemo(
     () =>
       buildCompletedTripSummary({
@@ -937,9 +1116,170 @@ export function TripDetailScreen({
     [trip, recordedTrail, cachedRouteDistanceKm],
   );
 
+  const renderPreviewMapLayers = (): React.JSX.Element => (
+    <>
+      <SafetyMapLayers
+        mapTheme={mapTheme}
+        preferences={layerPreferences}
+        markers={intelligence?.markers ?? []}
+        safetyZones={intelligence?.layers.safetyZones ?? []}
+        showHeatmaps
+        onPressMarker={handlePressSafetyMarker}
+        onPressSafetyZone={handlePressSafetyZone}
+        onPressCluster={handlePressSafetyCluster}
+      />
+
+      {storedPlannedRouteGeoJson.features.length > 0 && (
+        <ShapeSource id="storedPlannedSource" data={storedPlannedRouteGeoJson}>
+          <LineLayer
+            id="storedPlannedLine"
+            type="line"
+            layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+            paint={{
+              'line-color': isCompletedOrCancelled ? '#64748B' : '#2563EB',
+              'line-width': isCompletedOrCancelled ? 3.5 : 5,
+              ...(isCompletedOrCancelled
+                ? { 'line-dasharray': [2, 1.5] }
+                : {}),
+            }}
+          />
+        </ShapeSource>
+      )}
+
+      {recordedTrailGeoJson.features.length > 0 && (
+        <ShapeSource id="recordedTrailSource" data={recordedTrailGeoJson}>
+          <LineLayer
+            id="recordedTrailLine"
+            type="line"
+            layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+            paint={{
+              'line-color': '#059669',
+              'line-width': 5,
+            }}
+          />
+        </ShapeSource>
+      )}
+
+      {shortestGeoJson.features.length > 0 && (
+        <ShapeSource id="shortestSource" data={shortestGeoJson}>
+          <LineLayer
+            id="shortestLine"
+            type="line"
+            paint={{
+              'line-color': '#64748B',
+              'line-width': selectedAltKind === 'shortest' ? 5.5 : 3,
+              'line-dasharray': [2, 2],
+            }}
+          />
+        </ShapeSource>
+      )}
+
+      {balancedGeoJson.features.length > 0 && (
+        <ShapeSource id="balancedSource" data={balancedGeoJson}>
+          <LineLayer
+            id="balancedLine"
+            type="line"
+            paint={{
+              'line-color': '#D97706',
+              'line-width': selectedAltKind === 'balanced' ? 5.5 : 3.5,
+            }}
+          />
+        </ShapeSource>
+      )}
+
+      {recommendedGeoJson.features.length > 0 && (
+        <ShapeSource id="recommendedSource" data={recommendedGeoJson}>
+          <LineLayer
+            id="recommendedLine"
+            type="line"
+            paint={{
+              'line-color': '#059669',
+              'line-width':
+                selectedAltKind === 'safety_prioritized' ? 6 : 3.5,
+            }}
+          />
+        </ShapeSource>
+      )}
+
+      {selectedPointsGeoJson.features.length > 0 && (
+        <ShapeSource id="selectedEndpoints" data={selectedPointsGeoJson}>
+          <Layer
+            id="selectedOriginCircle"
+            type="circle"
+            filter={['==', ['get', 'kind'], 'origin']}
+            paint={{
+              'circle-radius': 8,
+              'circle-color': '#2563EB',
+              'circle-stroke-width': 2.5,
+              'circle-stroke-color': '#FFFFFF',
+            }}
+          />
+          <Layer
+            id="selectedOriginLabel"
+            type="symbol"
+            filter={['==', ['get', 'kind'], 'origin']}
+            layout={{
+              'text-field': ['get', 'label'],
+              'text-font': MAP_SYMBOL_TEXT_FONT,
+              'text-size': 11,
+              'text-offset': [0, -1.4],
+              'text-anchor': 'bottom',
+              'text-optional': true,
+              'text-allow-overlap': false,
+            }}
+            paint={{
+              'text-color': mapTheme === 'night' ? '#BFDBFE' : '#1E3A8A',
+              'text-halo-color': mapTheme === 'night' ? '#0F172A' : '#FFFFFF',
+              'text-halo-width': 1.8,
+            }}
+          />
+          <Layer
+            id="selectedDestinationHalo"
+            type="circle"
+            filter={['==', ['get', 'kind'], 'destination']}
+            paint={{
+              'circle-radius': 8,
+              'circle-color': isCompletedOrCancelled ? '#059669' : '#DC2626',
+              'circle-opacity': 0.28,
+              'circle-stroke-width': 2,
+              'circle-stroke-color': '#FFFFFF',
+            }}
+          />
+          <Layer
+            id="selectedDestinationPin"
+            type="symbol"
+            filter={['==', ['get', 'kind'], 'destination']}
+            layout={{
+              'icon-image': 'destination-pin',
+              'icon-size': 0.78,
+              'icon-anchor': 'bottom',
+              'icon-allow-overlap': true,
+              'icon-ignore-placement': true,
+              'text-field': ['get', 'label'],
+              'text-font': MAP_SYMBOL_TEXT_FONT,
+              'text-size': 11.5,
+              'text-offset': [0, 0.35],
+              'text-anchor': 'top',
+              'text-max-width': 12,
+              'text-optional': true,
+              'text-allow-overlap': false,
+            }}
+            paint={{
+              'text-color': mapTheme === 'night' ? '#FECACA' : '#991B1B',
+              'text-halo-color': mapTheme === 'night' ? '#0F172A' : '#FFFFFF',
+              'text-halo-width': 2,
+            }}
+          />
+        </ShapeSource>
+      )}
+    </>
+  );
+
   return (
+    <View style={styles.screenRoot}>
     <ScrollView
-      style={styles.container}
+      style={[styles.container, isMapExpanded && styles.hiddenScroll]}
+      scrollEnabled={!mapTouching}
       contentContainerStyle={[
         styles.content,
         { paddingBottom: Math.max(36, insets.bottom + 18) },
@@ -1327,7 +1667,7 @@ export function TripDetailScreen({
 
           {/* Interactive Map Preview (supports Light/Night toggle + POI Highlights + Route Comparison + Completed Journey) */}
           <View style={styles.mapCard}>
-            <View style={styles.rowBetween}>
+            <View style={{ gap: 8 }}>
               <Text style={styles.cardTitle}>
                 {isCompletedOrCancelled
                   ? 'Recorded Journey Map'
@@ -1361,6 +1701,17 @@ export function TripDetailScreen({
                   />
                   <Text style={styles.mapToolBtnText}>Filters</Text>
                 </Pressable>
+                <Pressable
+                  style={styles.mapToolBtnExpand}
+                  onPress={() => {
+                    setIsMapExpanded(true);
+                    setTimeout(() => handleRecenterMap(true), 240);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Expand map full screen"
+                >
+                  <Text style={styles.mapToolBtnExpandText}>Expand Map</Text>
+                </Pressable>
               </View>
             </View>
 
@@ -1370,10 +1721,21 @@ export function TripDetailScreen({
               </Text>
             )}
 
-            <View style={styles.mapContainer}>
+            <View
+              style={styles.mapContainer}
+              onTouchStart={() => setMapTouching(true)}
+              onTouchEnd={() => setMapTouching(false)}
+              onTouchCancel={() => setMapTouching(false)}
+            >
               <MapLibreMap
                 style={styles.map}
                 mapStyle={activeMapStyle}
+                onRegionDidChange={(e) => {
+                  const z = e?.nativeEvent?.zoom;
+                  if (typeof z === 'number' && Number.isFinite(z)) {
+                    mapZoomRef.current = z;
+                  }
+                }}
                 onDidFailLoadingMap={() =>
                   setStyleFallbackTier((t) => (t < 2 ? ((t + 1) as 0 | 1 | 2) : 2))
                 }
@@ -1382,183 +1744,49 @@ export function TripDetailScreen({
                 <Camera
                   ref={cameraRef}
                   initialViewState={{ center: mapCenter, zoom: 12.5 }}
-                  {...(!isCompletedOrCancelled
-                    ? { center: mapCenter, zoom: 12.5 }
-                    : {})}
                 />
 
-                <SafetyMapLayers
-                  mapTheme={mapTheme}
-                  preferences={layerPreferences}
-                  markers={intelligence?.markers ?? []}
-                  safetyZones={intelligence?.layers.safetyZones ?? []}
-                  showHeatmaps
-                  onPressMarker={handlePressSafetyMarker}
-                  onPressSafetyZone={handlePressSafetyZone}
-                  onPressCluster={handlePressSafetyCluster}
-                />
-
-                {storedPlannedRouteGeoJson.features.length > 0 && (
-                  <ShapeSource
-                    id="storedPlannedSource"
-                    data={storedPlannedRouteGeoJson}
-                  >
-                    <LineLayer
-                      id="storedPlannedLine"
-                      type="line"
-                      layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-                      paint={{
-                        'line-color': isCompletedOrCancelled
-                          ? '#64748B'
-                          : '#2563EB',
-                        'line-width': isCompletedOrCancelled ? 3.5 : 5,
-                        ...(isCompletedOrCancelled
-                          ? { 'line-dasharray': [2, 1.5] }
-                          : {}),
-                      }}
-                    />
-                  </ShapeSource>
-                )}
-
-                {recordedTrailGeoJson.features.length > 0 && (
-                  <ShapeSource
-                    id="recordedTrailSource"
-                    data={recordedTrailGeoJson}
-                  >
-                    <LineLayer
-                      id="recordedTrailLine"
-                      type="line"
-                      layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-                      paint={{
-                        'line-color': '#059669',
-                        'line-width': 5,
-                      }}
-                    />
-                  </ShapeSource>
-                )}
-
-                {shortestGeoJson.features.length > 0 && (
-                  <ShapeSource id="shortestSource" data={shortestGeoJson}>
-                    <LineLayer
-                      id="shortestLine"
-                      type="line"
-                      paint={{
-                        'line-color': '#64748B',
-                        'line-width': selectedAltKind === 'shortest' ? 5.5 : 3,
-                        'line-dasharray': [2, 2],
-                      }}
-                    />
-                  </ShapeSource>
-                )}
-
-                {balancedGeoJson.features.length > 0 && (
-                  <ShapeSource id="balancedSource" data={balancedGeoJson}>
-                    <LineLayer
-                      id="balancedLine"
-                      type="line"
-                      paint={{
-                        'line-color': '#D97706',
-                        'line-width': selectedAltKind === 'balanced' ? 5.5 : 3.5,
-                      }}
-                    />
-                  </ShapeSource>
-                )}
-
-                {recommendedGeoJson.features.length > 0 && (
-                  <ShapeSource id="recommendedSource" data={recommendedGeoJson}>
-                    <LineLayer
-                      id="recommendedLine"
-                      type="line"
-                      paint={{
-                        'line-color': '#059669',
-                        'line-width':
-                          selectedAltKind === 'safety_prioritized' ? 6 : 3.5,
-                      }}
-                    />
-                  </ShapeSource>
-                )}
-
-                {selectedPointsGeoJson.features.length > 0 && (
-                  <ShapeSource
-                    id="selectedEndpoints"
-                    data={selectedPointsGeoJson}
-                  >
-                    <Layer
-                      id="selectedOriginCircle"
-                      type="circle"
-                      filter={['==', ['get', 'kind'], 'origin']}
-                      paint={{
-                        'circle-radius': 8,
-                        'circle-color': '#2563EB',
-                        'circle-stroke-width': 2.5,
-                        'circle-stroke-color': '#FFFFFF',
-                      }}
-                    />
-                    <Layer
-                      id="selectedOriginLabel"
-                      type="symbol"
-                      filter={['==', ['get', 'kind'], 'origin']}
-                      layout={{
-                        'text-field': ['get', 'label'],
-                        'text-font': MAP_SYMBOL_TEXT_FONT,
-                        'text-size': 11,
-                        'text-offset': [0, -1.4],
-                        'text-anchor': 'bottom',
-                        'text-optional': true,
-                        'text-allow-overlap': false,
-                      }}
-                      paint={{
-                        'text-color':
-                          mapTheme === 'night' ? '#BFDBFE' : '#1E3A8A',
-                        'text-halo-color':
-                          mapTheme === 'night' ? '#0F172A' : '#FFFFFF',
-                        'text-halo-width': 1.8,
-                      }}
-                    />
-                    <Layer
-                      id="selectedDestinationHalo"
-                      type="circle"
-                      filter={['==', ['get', 'kind'], 'destination']}
-                      paint={{
-                        'circle-radius': 8,
-                        'circle-color': isCompletedOrCancelled
-                          ? '#059669'
-                          : '#DC2626',
-                        'circle-opacity': 0.28,
-                        'circle-stroke-width': 2,
-                        'circle-stroke-color': '#FFFFFF',
-                      }}
-                    />
-                    <Layer
-                      id="selectedDestinationPin"
-                      type="symbol"
-                      filter={['==', ['get', 'kind'], 'destination']}
-                      layout={{
-                        'icon-image': 'destination-pin',
-                        'icon-size': 0.78,
-                        'icon-anchor': 'bottom',
-                        'icon-allow-overlap': true,
-                        'icon-ignore-placement': true,
-                        'text-field': ['get', 'label'],
-                        'text-font': MAP_SYMBOL_TEXT_FONT,
-                        'text-size': 11.5,
-                        'text-offset': [0, 0.35],
-                        'text-anchor': 'top',
-                        'text-max-width': 12,
-                        'text-optional': true,
-                        'text-allow-overlap': false,
-                      }}
-                      paint={{
-                        'text-color':
-                          mapTheme === 'night' ? '#FECACA' : '#991B1B',
-                        'text-halo-color':
-                          mapTheme === 'night' ? '#0F172A' : '#FFFFFF',
-                        'text-halo-width': 2,
-                      }}
-                    />
-                  </ShapeSource>
-                )}
+                {renderPreviewMapLayers()}
               </MapLibreMap>
+
+              {/* Inline Expand Pill + Zoom, Recenter Controls */}
+              <Pressable
+                style={styles.inlineExpandPill}
+                onPress={() => {
+                  setIsMapExpanded(true);
+                  setTimeout(() => handleRecenterMap(true), 240);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Open fullscreen route map"
+              >
+                <Text style={styles.inlineExpandPillText}>Fullscreen</Text>
+              </Pressable>
+              <View style={styles.inlineMapControls} pointerEvents="box-none">
+                <Pressable
+                  style={styles.inlineCtrlBtn}
+                  onPress={() => handleZoomDelta(1.2)}
+                  accessibilityLabel="Zoom in map"
+                >
+                  <Text style={styles.inlineCtrlText}>+</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.inlineCtrlBtn}
+                  onPress={() => handleZoomDelta(-1.2)}
+                  accessibilityLabel="Zoom out map"
+                >
+                  <Text style={styles.inlineCtrlText}>-</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.inlineCtrlBtn}
+                  onPress={() => handleRecenterMap(false)}
+                  accessibilityLabel="Recenter map"
+                >
+                  <CompassRecenterIcon
+                    size={18}
+                    color={LIGHT_UI_THEME.accentPrimary}
+                  />
+                </Pressable>
+              </View>
             </View>
 
             {/* Selectable Route Alternatives */}
@@ -1596,6 +1824,9 @@ export function TripDetailScreen({
                         </Text>
                         <Text style={styles.legendDetail}>
                           {alt.distanceKm} km · {alt.etaMinutes} min
+                          {formatEtaClock(alt.etaMinutes)
+                            ? ` (ETA ${formatEtaClock(alt.etaMinutes)})`
+                            : ''}
                           {alt.riskScore !== null && alt.riskScore !== undefined
                             ? ` · Risk ${Math.round(alt.riskScore * 100)}%`
                             : ''}
@@ -1811,10 +2042,324 @@ export function TripDetailScreen({
         />
       ) : null}
     </ScrollView>
+
+    {isMapExpanded && (
+      <View
+        style={[
+          styles.expandedOverlay,
+          { backgroundColor: overlayTheme.bgDeep },
+        ]}
+      >
+        <MapLibreMap
+          style={styles.map}
+          mapStyle={activeMapStyle}
+          onRegionDidChange={(e) => {
+            const z = e?.nativeEvent?.zoom;
+            if (typeof z === 'number' && Number.isFinite(z)) {
+              mapZoomRef.current = z;
+            }
+          }}
+          onDidFailLoadingMap={() =>
+            setStyleFallbackTier((t) => (t < 2 ? ((t + 1) as 0 | 1 | 2) : 2))
+          }
+          onPress={handleMapTap}
+        >
+          <Camera
+            ref={expandedCameraRef}
+            initialViewState={{ center: mapCenter, zoom: mapZoomRef.current }}
+          />
+          {renderPreviewMapLayers()}
+        </MapLibreMap>
+
+        {/* Expanded Top Bar: Collapse + Origin/Dest + Pick Prompt */}
+        <View
+          style={[
+            styles.expandedTopBar,
+            { top: Math.max(12, insets.top + 8) },
+          ]}
+          pointerEvents="box-none"
+        >
+          <Pressable
+            style={[
+              styles.expandedCollapseBtn,
+              {
+                backgroundColor: overlayTheme.bgGlass,
+                borderColor: overlayTheme.borderStrong,
+              },
+            ]}
+            onPress={() => setIsMapExpanded(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Collapse expanded map"
+          >
+            <Text
+              style={[
+                styles.expandedCollapseText,
+                { color: overlayTheme.textPrimary },
+              ]}
+            >
+              Collapse
+            </Text>
+          </Pressable>
+          <View
+            style={[
+              styles.expandedHeaderPill,
+              {
+                backgroundColor: overlayTheme.bgGlass,
+                borderColor: overlayTheme.borderStrong,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.expandedHeaderTitle,
+                { color: overlayTheme.textPrimary },
+              ]}
+              numberOfLines={1}
+            >
+              {mapPickMode
+                ? `Tap map to set ${mapPickMode === 'origin' ? 'Origin' : 'Destination'}`
+                : selectedDestination
+                  ? `To: ${selectedDestination.label}`
+                  : 'Pinch & pan to explore route map'}
+            </Text>
+          </View>
+        </View>
+
+        {/* Expanded Right Rail: Theme, Filters, Zoom +/-, Recenter */}
+        <View
+          style={[
+            styles.expandedRightRail,
+            { bottom: Math.max(198, insets.bottom + 188) },
+          ]}
+          pointerEvents="box-none"
+        >
+          <Pressable
+            style={[
+              styles.expandedRailBtn,
+              {
+                backgroundColor: overlayTheme.bgGlass,
+                borderColor: overlayTheme.borderStrong,
+              },
+            ]}
+            onPress={toggleMapTheme}
+          >
+            <ThemeToggleIcon
+              mode={mapTheme}
+              size={18}
+              color={overlayTheme.textPrimary}
+            />
+          </Pressable>
+          <Pressable
+            style={[
+              styles.expandedRailBtn,
+              {
+                backgroundColor: overlayTheme.bgGlass,
+                borderColor: overlayTheme.borderStrong,
+              },
+            ]}
+            onPress={() => setShowLayersSheet(true)}
+          >
+            <LayersStackIcon size={18} color={overlayTheme.textPrimary} />
+          </Pressable>
+          <Pressable
+            style={[
+              styles.expandedRailBtn,
+              {
+                backgroundColor: overlayTheme.bgGlass,
+                borderColor: overlayTheme.borderStrong,
+              },
+            ]}
+            onPress={() => handleZoomDelta(1.2)}
+            accessibilityLabel="Zoom in expanded map"
+          >
+            <Text style={[styles.inlineCtrlText, { color: overlayTheme.textPrimary }]}>
+              +
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[
+              styles.expandedRailBtn,
+              {
+                backgroundColor: overlayTheme.bgGlass,
+                borderColor: overlayTheme.borderStrong,
+              },
+            ]}
+            onPress={() => handleZoomDelta(-1.2)}
+            accessibilityLabel="Zoom out expanded map"
+          >
+            <Text style={[styles.inlineCtrlText, { color: overlayTheme.textPrimary }]}>
+              -
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[
+              styles.expandedRailBtn,
+              {
+                backgroundColor: overlayTheme.bgGlass,
+                borderColor: overlayTheme.borderStrong,
+              },
+            ]}
+            onPress={() => handleRecenterMap(true)}
+            accessibilityLabel="Recenter expanded map"
+          >
+            <CompassRecenterIcon
+              size={18}
+              color={overlayTheme.accentPrimary}
+            />
+          </Pressable>
+        </View>
+
+        {/* Expanded Bottom Dock: Route Alternatives & Start Navigation */}
+        {!isCompletedOrCancelled && (
+          <View
+            style={[
+              styles.expandedBottomCard,
+              {
+                bottom: Math.max(12, insets.bottom + 10),
+                backgroundColor: overlayTheme.bgSurface,
+                borderColor: overlayTheme.borderSubtle,
+              },
+            ]}
+          >
+            {alternativesList.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}
+              >
+                {alternativesList.map((alt, idx) => {
+                  const kind = alt.kind ?? 'safety_prioritized';
+                  const isSelected = selectedAltKind === kind;
+                  const dotColor =
+                    kind === 'shortest'
+                      ? '#64748B'
+                      : kind === 'balanced'
+                        ? '#D97706'
+                        : '#059669';
+                  return (
+                    <Pressable
+                      key={`exp-${kind}-${idx}`}
+                      style={[
+                        styles.expandedAltChip,
+                        {
+                          borderColor: isSelected
+                            ? overlayTheme.accentPrimary
+                            : overlayTheme.borderStrong,
+                          backgroundColor: isSelected
+                            ? '#EFF6FF'
+                            : overlayTheme.bgCardElevated,
+                        },
+                      ]}
+                      onPress={() => void handleSelectAlternative(alt)}
+                    >
+                      <View style={styles.expandedAltRow}>
+                        <View
+                          style={[styles.legendDot, { backgroundColor: dotColor }]}
+                        />
+                        <Text
+                          style={[
+                            styles.expandedAltTitle,
+                            {
+                              color: isSelected
+                                ? '#1D4ED8'
+                                : overlayTheme.textPrimary,
+                            },
+                          ]}
+                        >
+                          {alt.label ??
+                            (alt.recommended ? 'Safest' : 'Alternative')}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[
+                          styles.expandedAltMeta,
+                          { color: overlayTheme.textMuted },
+                        ]}
+                      >
+                        {alt.distanceKm} km · {alt.etaMinutes} min
+                        {alt.riskScore !== null && alt.riskScore !== undefined
+                          ? ` · ${Math.round(alt.riskScore * 100)}% risk`
+                          : ''}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : (
+              <Text
+                style={[
+                  styles.expandedAltMeta,
+                  { color: overlayTheme.textSecondary },
+                ]}
+              >
+                {selectedDestination
+                  ? 'Tap Calculate Routes below to compare Safest, Balanced & Shortest options.'
+                  : 'Collapse to search, or tap Pick Destination to drop a pin on map.'}
+              </Text>
+            )}
+
+            <View style={styles.expandedActionRow}>
+              <Pressable
+                style={[
+                  styles.expandedSecBtn,
+                  {
+                    backgroundColor: overlayTheme.bgCardElevated,
+                    borderColor: overlayTheme.borderStrong,
+                  },
+                ]}
+                onPress={() => {
+                  if (selectedDestination) {
+                    void handleFindSafeRoute();
+                  } else {
+                    setMapPickMode((m) =>
+                      m === 'destination' ? null : 'destination',
+                    );
+                  }
+                }}
+              >
+                <Text
+                  style={[
+                    styles.expandedSecBtnText,
+                    { color: overlayTheme.textPrimary },
+                  ]}
+                >
+                  {selectedDestination
+                    ? loadingRoute
+                      ? 'Calculating...'
+                      : 'Recalculate'
+                    : mapPickMode === 'destination'
+                      ? 'Tap Map...'
+                      : 'Drop Pin'}
+                </Text>
+              </Pressable>
+
+              {(trip?.status === 'PLANNED' || trip?.status === 'ACTIVE') && (
+                <Pressable
+                  style={styles.expandedStartBtn}
+                  onPress={() => {
+                    setIsMapExpanded(false);
+                    void handleStartNavigation();
+                  }}
+                >
+                  <Text style={styles.expandedStartBtnText}>
+                    {trip.status === 'ACTIVE'
+                      ? 'Resume Navigation'
+                      : 'Start Navigation'}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+        )}
+      </View>
+    )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screenRoot: { flex: 1, backgroundColor: LIGHT_UI_THEME.bgCanvas },
+  hiddenScroll: { opacity: 0 },
   container: { flex: 1, backgroundColor: LIGHT_UI_THEME.bgCanvas },
   content: { padding: 16, paddingBottom: 40 },
   headerRow: {
@@ -2002,13 +2547,19 @@ const styles = StyleSheet.create({
   routeButton: {
     backgroundColor: LIGHT_UI_THEME.accentPrimary,
     borderRadius: 12,
+    paddingHorizontal: 14,
     paddingVertical: 13,
     alignItems: 'center',
     marginTop: 4,
     minHeight: 46,
     justifyContent: 'center',
   },
-  routeButtonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  routeButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 14,
+    textAlign: 'center',
+  },
   mapCard: {
     backgroundColor: LIGHT_UI_THEME.bgSurface,
     borderColor: LIGHT_UI_THEME.borderSubtle,
@@ -2018,7 +2569,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     gap: 12,
   },
-  mapToolbar: { flexDirection: 'row', gap: 6 },
+  mapToolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   mapToolBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2027,13 +2578,48 @@ const styles = StyleSheet.create({
     borderColor: LIGHT_UI_THEME.borderStrong,
     borderWidth: 1,
     borderRadius: 10,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    minHeight: 36,
   },
   mapToolBtnText: {
     color: LIGHT_UI_THEME.textPrimary,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
+  },
+  mapToolBtnExpand: {
+    backgroundColor: LIGHT_UI_THEME.accentPrimary,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    minHeight: 36,
+    justifyContent: 'center',
+  },
+  mapToolBtnExpandText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  inlineExpandPill: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    minHeight: 38,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(15,23,42,0.82)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.18,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  inlineExpandPillText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
   },
   warnNotice: {
     color: '#B45309',
@@ -2041,12 +2627,137 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   mapContainer: {
-    height: 260,
+    height: 320,
     borderRadius: 12,
     overflow: 'hidden',
     borderColor: LIGHT_UI_THEME.borderSubtle,
     borderWidth: 1,
+    position: 'relative',
   },
+  inlineMapControls: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    gap: 8,
+  },
+  inlineCtrlBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    borderWidth: 1,
+    borderColor: LIGHT_UI_THEME.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.14,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  inlineCtrlText: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: LIGHT_UI_THEME.textPrimary,
+  },
+  expandedOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 40,
+  },
+  expandedTopBar: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  expandedCollapseBtn: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  expandedCollapseText: { fontSize: 13, fontWeight: '700' },
+  expandedHeaderPill: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+  },
+  expandedHeaderTitle: { fontSize: 13, fontWeight: '700' },
+  expandedRightRail: {
+    position: 'absolute',
+    right: 12,
+    gap: 8,
+  },
+  expandedRailBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expandedBottomCard: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 12,
+    gap: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  expandedAltChip: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    minWidth: 135,
+  },
+  expandedAltRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  expandedAltTitle: { fontSize: 12, fontWeight: '800' },
+  expandedAltMeta: { fontSize: 11, fontWeight: '600', marginTop: 2 },
+  expandedActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  expandedSecBtn: {
+    minHeight: 46,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  expandedSecBtnText: { fontSize: 13, fontWeight: '700' },
+  expandedStartBtn: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 12,
+    backgroundColor: LIGHT_UI_THEME.accentSafety,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+  },
+  expandedStartBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
   map: { flex: 1 },
   legendContainer: {
     gap: 8,

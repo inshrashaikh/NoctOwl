@@ -103,10 +103,13 @@ function SafetyMapLayersInner({
     <>
       <Images images={MAP_ICON_ASSETS} />
 
-      {/* Circular Geographic Safety, Risk & Unknown-Data Zones (pure MapLibre zoom stops for native stability) */}
+      {/* Circular Geographic Safety, Risk & Unknown-Data Zones (compact zoom-scaled + clustered at low zoom) */}
       <GeoJSONSource
         id="safety-zone-circles"
         data={safetyZonesGeoJson}
+        cluster
+        clusterRadius={38}
+        clusterMaxZoom={12}
         tolerance={0.5}
         onPress={(e) => {
           try {
@@ -114,6 +117,13 @@ function SafetyMapLayersInner({
             if (!feature) return;
             e.stopPropagation?.();
             const props = (feature.properties ?? {}) as Record<string, unknown>;
+            if (props.cluster && feature.geometry?.type === 'Point') {
+              const coords = feature.geometry.coordinates;
+              if (Array.isArray(coords) && coords.length >= 2) {
+                onPressCluster?.(Number(coords[0]), Number(coords[1]));
+              }
+              return;
+            }
             const id = String(props.id ?? '');
             const found = visibleZones.find((z) => z.id === id);
             if (found) {
@@ -125,57 +135,99 @@ function SafetyMapLayersInner({
         }}
       >
         <Layer
+          id="safety-zone-clusters"
+          type="circle"
+          filter={['has', 'point_count']}
+          paint={{
+            'circle-color': isNight ? '#334155' : '#475569',
+            'circle-radius': [
+              'step',
+              ['get', 'point_count'],
+              12,
+              6,
+              15,
+              15,
+              18,
+            ],
+            'circle-stroke-width': 2,
+            'circle-stroke-color': clusterStrokeColor,
+            'circle-opacity': 0.88,
+          }}
+        />
+        <Layer
+          id="safety-zone-cluster-count"
+          type="symbol"
+          filter={['has', 'point_count']}
+          layout={{
+            'text-field': ['to-string', ['get', 'point_count']],
+            'text-font': MAP_SYMBOL_TEXT_FONT,
+            'text-size': 11,
+            'text-allow-overlap': true,
+          }}
+          paint={{
+            'text-color': '#FFFFFF',
+          }}
+        />
+        <Layer
           id="safety-zone-unknown-fill"
           type="circle"
+          minzoom={11}
+          filter={[
+            'all',
+            ['!', ['has', 'point_count']],
+            ['==', ['get', 'zoneLevel'], 'UNKNOWN_DATA'],
+          ]}
+          paint={{
+            'circle-radius': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              11,
+              6,
+              13,
+              9,
+              15,
+              13,
+              17,
+              18,
+            ],
+            'circle-color': ['get', 'color'],
+            'circle-opacity': isNight ? 0.14 : 0.08,
+            'circle-stroke-width': 1,
+            'circle-stroke-color': ['get', 'color'],
+            'circle-stroke-opacity': 0.38,
+          }}
+        />
+        <Layer
+          id="safety-zone-circle-fill"
+          type="circle"
           minzoom={10}
-          filter={['==', ['get', 'zoneLevel'], 'UNKNOWN_DATA']}
+          filter={[
+            'all',
+            ['!', ['has', 'point_count']],
+            ['!=', ['get', 'zoneLevel'], 'UNKNOWN_DATA'],
+          ]}
           paint={{
             'circle-radius': [
               'interpolate',
               ['linear'],
               ['zoom'],
               10,
-              14,
+              5,
               12,
-              24,
-              14,
-              38,
-              16,
-              58,
-            ],
-            'circle-color': ['get', 'color'],
-            'circle-opacity': ['coalesce', ['get', 'fillOpacity'], 0.1],
-            'circle-stroke-width': 1.2,
-            'circle-stroke-color': ['get', 'color'],
-            'circle-stroke-opacity': ['coalesce', ['get', 'strokeOpacity'], 0.45],
-          }}
-        />
-        <Layer
-          id="safety-zone-circle-fill"
-          type="circle"
-          minzoom={9}
-          filter={['!=', ['get', 'zoneLevel'], 'UNKNOWN_DATA']}
-          paint={{
-            'circle-radius': [
-              'interpolate',
-              ['linear'],
-              ['zoom'],
-              9,
               8,
-              11,
-              14,
               13,
-              24,
+              11,
               15,
-              40,
+              16,
               17,
-              60,
+              22,
             ],
             'circle-color': ['get', 'color'],
-            'circle-opacity': ['coalesce', ['get', 'fillOpacity'], 0.16],
-            'circle-stroke-width': 1.8,
+            'circle-opacity': ['coalesce', ['get', 'fillOpacity'], 0.14],
+            'circle-stroke-width': 1.4,
             'circle-stroke-color': ['get', 'color'],
-            'circle-stroke-opacity': ['coalesce', ['get', 'strokeOpacity'], 0.65],
+            'circle-stroke-opacity': ['coalesce', ['get', 'strokeOpacity'], 0.58],
           }}
         />
       </GeoJSONSource>

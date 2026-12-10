@@ -363,6 +363,45 @@ export function resolveManeuverDirection(
   }
 }
 
+/**
+ * Returns non-empty human-readable maneuver text, falling back to semantic
+ * maneuver direction only when a cached route lacks explicit instruction copy.
+ */
+export function resolveManeuverText(
+  maneuver: RouteManeuver | null | undefined,
+): string {
+  if (!maneuver) return '';
+  const explicit = maneuver.instruction?.trim();
+  if (explicit) return explicit;
+  const road =
+    Array.isArray(maneuver.streetNames) && maneuver.streetNames.length > 0
+      ? ` onto ${maneuver.streetNames[0]}`
+      : '';
+  const dir = resolveManeuverDirection(maneuver);
+  switch (dir) {
+    case 'destination':
+      return 'Arrive at destination';
+    case 'turn_right':
+      return `Turn right${road}`;
+    case 'slight_right':
+      return `Keep right${road}`;
+    case 'sharp_right':
+      return `Sharp right${road}`;
+    case 'turn_left':
+      return `Turn left${road}`;
+    case 'slight_left':
+      return `Keep left${road}`;
+    case 'sharp_left':
+      return `Sharp left${road}`;
+    case 'u_turn':
+      return `Make a U-turn${road}`;
+    case 'roundabout':
+      return `Take the roundabout${road}`;
+    default:
+      return `Continue${road || ' along route'}`;
+  }
+}
+
 export function splitRouteAtUserPosition(
   routeCoords: LatLon[],
   closestIdx: number,

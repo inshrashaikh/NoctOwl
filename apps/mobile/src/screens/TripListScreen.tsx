@@ -112,6 +112,15 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
     [trips],
   );
 
+  const plannedTripWithRoute = useMemo(
+    () =>
+      trips.find(
+        (t) =>
+          t.status === 'PLANNED' && t.endLat !== null && t.endLon !== null,
+      ) ?? null,
+    [trips],
+  );
+
   const filteredTrips = useMemo(() => {
     if (tripFilter === 'COMPLETED') {
       return trips.filter(
@@ -285,6 +294,18 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
     );
   };
 
+  const handleOpenLiveNavigation = (): void => {
+    if (activeTrip) {
+      navigation.navigate('LiveMap', { tripId: activeTrip.id });
+      return;
+    }
+    if (plannedTripWithRoute) {
+      navigation.navigate('TripDetail', { tripId: plannedTripWithRoute.id });
+      return;
+    }
+    void handleCreateTrip();
+  };
+
   const handleLogout = async (): Promise<void> => {
     await logoutApi();
     await clearAuth();
@@ -314,6 +335,52 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
         <Text style={styles.cardMeta}>
           Created: {new Date(item.createdAt).toLocaleString()}
         </Text>
+        {item.status === 'ACTIVE' ? (
+          <View style={styles.completedRow}>
+            <Text style={styles.completedMetaText}>
+              Live tracking active
+            </Text>
+            <View style={styles.cardActionPills}>
+              <Pressable
+                style={styles.cardNeutralPill}
+                onPress={() =>
+                  navigation.navigate('TripDetail', { tripId: item.id })
+                }
+              >
+                <Text style={styles.cardNeutralPillText}>Route Details</Text>
+              </Pressable>
+              <Pressable
+                style={styles.cardLiveNavPill}
+                onPress={() =>
+                  navigation.navigate('LiveMap', { tripId: item.id })
+                }
+              >
+                <Text style={styles.cardLiveNavPillText}>Live Navigation</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+        {item.status === 'PLANNED' ? (
+          <View style={styles.completedRow}>
+            <Text style={styles.completedMetaText}>
+              {item.endLat !== null && item.endLon !== null
+                ? 'Destination set — ready for preview'
+                : 'Select destination & route'}
+            </Text>
+            <Pressable
+              style={styles.viewMapPill}
+              onPress={() =>
+                navigation.navigate('TripDetail', { tripId: item.id })
+              }
+            >
+              <Text style={styles.viewMapPillText}>
+                {item.endLat !== null && item.endLon !== null
+                  ? 'Route Preview'
+                  : 'Plan Route'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
         {isFinished && (durationMin !== null || item.endTime) ? (
           <View style={styles.completedRow}>
             <Text style={styles.completedMetaText}>
@@ -498,7 +565,13 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
                   style={styles.primaryButton}
                   onPress={() => void handleCreateTrip()}
                 >
-                  <Text style={styles.primaryButtonText}>Start Journey</Text>
+                  <Text style={styles.primaryButtonText}>+ New Trip</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.liveNavHeroBtn}
+                  onPress={handleOpenLiveNavigation}
+                >
+                  <Text style={styles.liveNavHeroBtnText}>Live Navigation</Text>
                 </Pressable>
                 <Pressable
                   style={styles.secondaryButton}
@@ -547,7 +620,7 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
         }
         ListEmptyComponent={
           <Text style={styles.emptyText}>
-            No trips match this filter. Tap Start Journey above to plan one.
+            No trips match this filter. Tap + New Trip above to plan one.
           </Text>
         }
       />
@@ -562,6 +635,9 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
         availableRoleModules={availableRoleModules}
         activeRoleModule={activeRoleModule}
         activeTripFilter={tripFilter}
+        hasActiveTrip={Boolean(activeTrip)}
+        onStartNewTrip={() => void handleCreateTrip()}
+        onOpenLiveNavigation={handleOpenLiveNavigation}
         onSelectTripFilter={setTripFilter}
         onNavigate={(screen, params) => {
           if (screen === 'RoleDashboard') {
@@ -751,6 +827,23 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 14,
   },
+  liveNavHeroBtn: {
+    flexGrow: 1,
+    minWidth: 130,
+    minHeight: 46,
+    backgroundColor: '#ECFDF5',
+    borderColor: '#6EE7B7',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveNavHeroBtnText: {
+    color: '#047857',
+    fontWeight: '700',
+    fontSize: 14,
+  },
   filterRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -846,6 +939,35 @@ const styles = StyleSheet.create({
   },
   viewMapPillText: {
     color: LIGHT_UI_THEME.accentPrimary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  cardActionPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  cardNeutralPill: {
+    backgroundColor: LIGHT_UI_THEME.bgMuted,
+    borderWidth: 1,
+    borderColor: LIGHT_UI_THEME.borderStrong,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  cardNeutralPillText: {
+    color: LIGHT_UI_THEME.textSecondary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  cardLiveNavPill: {
+    backgroundColor: '#059669',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  cardLiveNavPillText: {
+    color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '700',
   },

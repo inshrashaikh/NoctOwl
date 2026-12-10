@@ -597,3 +597,19 @@ Execute strictly in dependency order:
 ### 2. Remaining Milestones (Out of Scope for Current Pass)
 - **Guardian Module (`TASK-009 / 010`):** Guardian dashboard, invite workflows, and live monitoring remain paused until separate product requirements are provided (existing Guardian code preserved intact).
 - **Offline Tile Pack & Background Doze Soak (`TASK-012 / 013`):** MapLibre `OfflineManager` tile pack download and multi-hour OEM Doze tests remain planned.
+
+---
+
+## 21. Fourth-Pass Navigation Restoration, Marker Optimization & Expandable Route Preview (2026-12-10)
+
+### Root Causes Fixed
+1. **Cluttered Safety Spots (`SafetyMapLayers.tsx`, `nightIntelligence.ts`):** `safety-zone-circle-fill` (`24–60 px` radius) and `safety-zone-unknown-fill` (`24–58 px` radius) rendered unclustered across Chhatrapati Sambhajinagar. Added zoom-level clustering on `safety-zone-circles` (`clusterMaxZoom={12}`, `clusterRadius={38}`), compact zoom-scaled radii (`5–22 px`), lighter fill opacity, and preserved all geographic zone coordinates and detail inspection.
+2. **Missing New Trip & Live Navigation Entry Points (`TripListScreen.tsx`, `AppDrawer.tsx`, `NavIcons.tsx`, `App.tsx`):** Commit `3113579` renamed `+ New Trip` to `Start Journey` and omitted explicit `New Trip` and `Live Navigation` links from the hamburger drawer and `ACTIVE`/`PLANNED` trip cards. Restored `+ New Trip` and `Live Navigation` on both Home (`TripListScreen`), the interactive Drawer (`AppDrawer` `JOURNEYS` section), and per-card action pills (`Live Navigation`, `Route Details`, `Route Preview`).
+3. **Locked Preview Map (`TripDetailScreen.tsx`):** `mapContainer` (`260 px` inside `ScrollView`) had declarative `center`/`zoom` snapping on re-renders and lacked zoom/expand controls. Replaced declarative camera lock with `initialViewState` + `fitBounds`, disabled parent `ScrollView` during map touch, added inline `+`/`-`/Recenter controls, auto-loaded Route Preview alternatives with ETA clock times, and built an unobstructed fullscreen Expanded Map overlay (`BackHandler` supported) with alternative switching and direct **Start Navigation**.
+4. **Live Navigation Guardrails (`LiveMapScreen.tsx`):** Removed `preferredFramesPerSecond={60}` lock and added accidental-exit confirmation unless `arrivedAtDestination` is reached.
+
+### Updated Status Checklist
+- `[x]` Compact clustered Red / Orange / Green safety-zone spots
+- `[x]` Restored `+ New Trip` and `Live Navigation` flows across Home, Drawer, and Trip cards
+- `[x]` Expandable, pinch/pan-enabled fullscreen Route Preview map (`TripDetailScreen`)
+- `[x]` Explicit Stage A -> B -> C -> D -> E Google Maps-style navigation workflow (`New Trip` -> `Route Preview` -> `Start Navigation` -> `GPS + Rerouting` -> `Completed Journey`)

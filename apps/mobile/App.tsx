@@ -138,7 +138,7 @@ export default function App(): React.JSX.Element {
               <Stack.Screen
                 name="TripDetail"
                 component={TripDetailScreen}
-                options={{ title: 'Trip Protection' }}
+                options={{ title: 'New Trip & Route Preview' }}
               />
               <Stack.Screen
                 name="LiveMap"

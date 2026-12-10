@@ -83,6 +83,7 @@ import {
   isArrivalDetected,
   OffRouteMonitor,
   resolveManeuverDirection,
+  resolveManeuverText,
   resolveTurnByTurnProgress,
   resolveUserHeadingDegrees,
   safeZoneToGeoJsonFeature,
@@ -939,6 +940,25 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
     return { type: 'FeatureCollection', features };
   }, [startMarker, endMarker, isCompletedTrip, trip?.title]);
 
+  const handleRequestEndNavigation = (): void => {
+    if (arrivedAtDestination) {
+      void handleEndNavigation();
+      return;
+    }
+    Alert.alert(
+      'End Navigation?',
+      'Complete this trip and stop live GPS tracking now?',
+      [
+        { text: 'Keep Navigating', style: 'cancel' },
+        {
+          text: 'Complete Trip',
+          style: 'destructive',
+          onPress: () => void handleEndNavigation(),
+        },
+      ],
+    );
+  };
+
   const handleEndNavigation = async (): Promise<void> => {
     voiceGuidanceRef.current.reset();
     await stopTripTracking();
@@ -1069,7 +1089,6 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
       <MapLibreMap
         style={styles.map}
         mapStyle={activeMapStyle}
-        preferredFramesPerSecond={60}
         compass
         compassPosition={{ top: 150, left: 12 }}
         onDidFailLoadingMap={() =>
@@ -1384,11 +1403,11 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
                 )}
               </Text>
               <Text style={styles.maneuverInstruction} numberOfLines={2}>
-                {activeStep.instruction}
+                {resolveManeuverText(activeStep)}
               </Text>
               {turnProgress.nextManeuver && (
                 <Text style={styles.nextStepMini} numberOfLines={1}>
-                  Then: {turnProgress.nextManeuver.instruction}
+                  Then: {resolveManeuverText(turnProgress.nextManeuver)}
                 </Text>
               )}
             </View>
@@ -1455,8 +1474,8 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
                     { color: overlayTheme.textPrimary },
                   ]}
                 >
-                  {turnProgress.activeStepIndex + i + 1}. {m.instruction} (
-                  {formatTurnDistance(m.lengthKm)})
+                  {turnProgress.activeStepIndex + i + 1}.{' '}
+                  {resolveManeuverText(m)} ({formatTurnDistance(m.lengthKm)})
                 </Text>
               ))}
           </ScrollView>
@@ -1869,7 +1888,7 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
                   styles.endBtn,
                   arrivedAtDestination && styles.endBtnArrived,
                 ]}
-                onPress={() => void handleEndNavigation()}
+                onPress={handleRequestEndNavigation}
               >
                 <Text style={styles.endBtnText}>
                   {arrivedAtDestination ? 'Finish' : 'End'}

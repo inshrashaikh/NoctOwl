@@ -30,6 +30,9 @@ interface AppDrawerProps {
   availableRoleModules: RoleModuleKey[];
   activeRoleModule: RoleModuleKey | null;
   activeTripFilter?: TripHistoryFilter;
+  hasActiveTrip?: boolean;
+  onStartNewTrip: () => void;
+  onOpenLiveNavigation: () => void;
   onSelectTripFilter: (filter: TripHistoryFilter) => void;
   onNavigate: (
     route:
@@ -130,6 +133,9 @@ export function AppDrawer({
   availableRoleModules,
   activeRoleModule,
   activeTripFilter = 'ALL',
+  hasActiveTrip = false,
+  onStartNewTrip,
+  onOpenLiveNavigation,
   onSelectTripFilter,
   onNavigate,
   onToggleServerSettings,
@@ -219,6 +225,33 @@ export function AppDrawer({
             {/* Journeys */}
             <SectionHeading label="JOURNEYS" />
             <DrawerNavItem
+              title="New Trip"
+              subtitle="Set origin, destination & preview routes"
+              icon="plus"
+              accent="#2563EB"
+              iconBg="#EFF6FF"
+              onPress={() => {
+                onClose();
+                onStartNewTrip();
+              }}
+            />
+            <DrawerNavItem
+              title="Live Navigation"
+              subtitle={
+                hasActiveTrip
+                  ? 'Open active turn-by-turn GPS guidance'
+                  : 'Plan or resume safe route navigation'
+              }
+              icon="navigation"
+              accent="#059669"
+              iconBg="#ECFDF5"
+              badge={hasActiveTrip ? 'Live' : undefined}
+              onPress={() => {
+                onClose();
+                onOpenLiveNavigation();
+              }}
+            />
+            <DrawerNavItem
               title="All Journeys"
               subtitle="Planned, active & recorded trips"
               icon="trips"
@@ -229,6 +262,20 @@ export function AppDrawer({
               navigatesScreen={false}
               onPress={() => {
                 onSelectTripFilter('ALL');
+                onClose();
+              }}
+            />
+            <DrawerNavItem
+              title="Active & Planned"
+              subtitle="Upcoming routes & live journeys"
+              icon="role"
+              accent="#D97706"
+              iconBg="#FFFBEB"
+              selected={activeTripFilter === 'ACTIVE'}
+              badge={activeTripFilter === 'ACTIVE' ? 'Selected' : undefined}
+              navigatesScreen={false}
+              onPress={() => {
+                onSelectTripFilter('ACTIVE');
                 onClose();
               }}
             />

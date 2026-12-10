@@ -553,20 +553,20 @@ export function safetyZonesToGeoJson(
                 : '#64748B',
         fillOpacity:
           z.zoneLevel === 'HIGH_RISK'
-            ? 0.2
+            ? 0.14
             : z.zoneLevel === 'MODERATE_RISK'
-              ? 0.16
+              ? 0.12
               : z.zoneLevel === 'POSITIVE_INDICATOR'
-                ? 0.14
-                : 0.1,
+                ? 0.1
+                : 0.08,
         strokeOpacity:
           z.zoneLevel === 'HIGH_RISK'
-            ? 0.72
+            ? 0.68
             : z.zoneLevel === 'MODERATE_RISK'
-              ? 0.65
+              ? 0.58
               : z.zoneLevel === 'POSITIVE_INDICATOR'
-                ? 0.62
-                : 0.45,
+                ? 0.54
+                : 0.38,
         radiusScale: Number(
           Math.max(0.65, Math.min(1.8, z.radiusMeters / 260)).toFixed(2),
         ),

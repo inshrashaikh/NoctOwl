@@ -1166,7 +1166,7 @@ export class RoutingService {
           { lat: endLat, lon: endLon },
         ],
         costing: costing as any,
-        directions_type: 'maneuvers' as any,
+        directions_type: 'instructions' as any,
         directions_options: { units: 'kilometers', language: 'en-US' } as any,
         ...(costingOptions ? { costing_options: costingOptions as any } : {}),
       });
