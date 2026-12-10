@@ -1,0 +1,4 @@
+*.osm.pbf
+valhalla_tiles/
+valhalla_tiles.tar
+valhalla/
