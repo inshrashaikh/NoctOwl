@@ -273,6 +273,277 @@ export function MenuHamburgerIcon({
   );
 }
 
+export function ChevronRightIcon({
+  size = 16,
+  color = '#64748B',
+}: IconProps): React.JSX.Element {
+  const s = Math.round(size * 0.45);
+  return (
+    <View
+      style={[styles.centerBox, { width: size, height: size }]}
+      accessibilityElementsHidden
+    >
+      <View
+        style={{
+          width: s,
+          height: s,
+          borderTopWidth: 2,
+          borderRightWidth: 2,
+          borderColor: color,
+          transform: [{ rotate: '45deg' }, { translateX: -1 }],
+        }}
+      />
+    </View>
+  );
+}
+
+export function DrawerGlyphIcon({
+  kind,
+  size = 18,
+  color = '#2563EB',
+}: {
+  kind:
+    | 'user'
+    | 'role'
+    | 'trips'
+    | 'completed'
+    | 'shield'
+    | 'phone'
+    | 'bot'
+    | 'map'
+    | 'night'
+    | 'voice'
+    | 'server'
+    | 'info'
+    | 'logout';
+  size?: number;
+  color?: string;
+}): React.JSX.Element {
+  if (kind === 'user') {
+    return (
+      <View style={[styles.centerBox, { width: size, height: size, gap: 1.5 }]}>
+        <View
+          style={{
+            width: Math.round(size * 0.36),
+            height: Math.round(size * 0.36),
+            borderRadius: 99,
+            borderWidth: 1.8,
+            borderColor: color,
+          }}
+        />
+        <View
+          style={{
+            width: Math.round(size * 0.68),
+            height: Math.round(size * 0.3),
+            borderTopLeftRadius: 8,
+            borderTopRightRadius: 8,
+            borderWidth: 1.8,
+            borderBottomWidth: 0,
+            borderColor: color,
+          }}
+        />
+      </View>
+    );
+  }
+  if (kind === 'completed') {
+    return (
+      <View
+        style={[
+          styles.centerBox,
+          {
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            borderWidth: 1.8,
+            borderColor: color,
+          },
+        ]}
+      >
+        <View
+          style={{
+            width: Math.round(size * 0.42),
+            height: Math.round(size * 0.22),
+            borderLeftWidth: 2,
+            borderBottomWidth: 2,
+            borderColor: color,
+            transform: [{ rotate: '-45deg' }, { translateY: -1 }],
+          }}
+        />
+      </View>
+    );
+  }
+  if (kind === 'shield') {
+    return (
+      <View style={[styles.centerBox, { width: size, height: size }]}>
+        <View
+          style={{
+            width: Math.round(size * 0.68),
+            height: Math.round(size * 0.78),
+            borderWidth: 1.8,
+            borderColor: color,
+            borderTopLeftRadius: 3,
+            borderTopRightRadius: 3,
+            borderBottomLeftRadius: 10,
+            borderBottomRightRadius: 10,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <View style={{ width: 2, height: 6, backgroundColor: color }} />
+        </View>
+      </View>
+    );
+  }
+  if (kind === 'phone') {
+    return (
+      <View style={[styles.centerBox, { width: size, height: size }]}>
+        <View
+          style={{
+            width: Math.round(size * 0.56),
+            height: Math.round(size * 0.8),
+            borderRadius: 4,
+            borderWidth: 1.8,
+            borderColor: color,
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            paddingBottom: 2,
+          }}
+        >
+          <View style={{ width: 3, height: 3, borderRadius: 2, backgroundColor: color }} />
+        </View>
+      </View>
+    );
+  }
+  if (kind === 'map') {
+    return (
+      <View style={[styles.centerBox, { width: size, height: size }]}>
+        <View
+          style={{
+            width: Math.round(size * 0.62),
+            height: Math.round(size * 0.62),
+            borderRadius: 99,
+            borderWidth: 1.8,
+            borderColor: color,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: color }} />
+        </View>
+      </View>
+    );
+  }
+  if (kind === 'server') {
+    return (
+      <View style={[styles.centerBox, { width: size, height: size, gap: 2.5 }]}>
+        <View style={{ width: Math.round(size * 0.72), height: 4, borderRadius: 1.5, borderWidth: 1.4, borderColor: color }} />
+        <View style={{ width: Math.round(size * 0.72), height: 4, borderRadius: 1.5, borderWidth: 1.4, borderColor: color }} />
+      </View>
+    );
+  }
+  if (kind === 'voice') {
+    return (
+      <View style={[styles.centerBox, { width: size, height: size, flexDirection: 'row', gap: 2 }]}>
+        <View style={{ width: 2.2, height: 6, borderRadius: 1, backgroundColor: color }} />
+        <View style={{ width: 2.2, height: 12, borderRadius: 1, backgroundColor: color }} />
+        <View style={{ width: 2.2, height: 8, borderRadius: 1, backgroundColor: color }} />
+      </View>
+    );
+  }
+  if (kind === 'night') {
+    return <ThemeToggleIcon mode="night" size={size} color={color} />;
+  }
+  if (kind === 'logout') {
+    return (
+      <View style={[styles.centerBox, { width: size, height: size, flexDirection: 'row' }]}>
+        <View
+          style={{
+            width: Math.round(size * 0.45),
+            height: Math.round(size * 0.72),
+            borderTopWidth: 1.8,
+            borderBottomWidth: 1.8,
+            borderLeftWidth: 1.8,
+            borderColor: color,
+            borderTopLeftRadius: 3,
+            borderBottomLeftRadius: 3,
+          }}
+        />
+        <View style={{ width: Math.round(size * 0.35), height: 2, backgroundColor: color, marginLeft: -2 }} />
+      </View>
+    );
+  }
+  if (kind === 'info') {
+    return (
+      <View
+        style={[
+          styles.centerBox,
+          {
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            borderWidth: 1.8,
+            borderColor: color,
+            gap: 1.5,
+          },
+        ]}
+      >
+        <View style={{ width: 2.5, height: 2.5, borderRadius: 2, backgroundColor: color }} />
+        <View style={{ width: 2.2, height: 5, borderRadius: 1, backgroundColor: color }} />
+      </View>
+    );
+  }
+  if (kind === 'trips') {
+    return (
+      <View style={[styles.centerBox, { width: size, height: size, justifyContent: 'space-between', paddingVertical: 2 }]}>
+        <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: color, alignSelf: 'flex-start', marginLeft: 2 }} />
+        <View style={{ width: Math.round(size * 0.56), height: 2, borderRadius: 1, backgroundColor: color, transform: [{ rotate: '-28deg' }] }} />
+        <View style={{ width: 5, height: 5, borderRadius: 2.5, borderWidth: 1.6, borderColor: color, alignSelf: 'flex-end', marginRight: 2 }} />
+      </View>
+    );
+  }
+  if (kind === 'role') {
+    return (
+      <View
+        style={[
+          styles.centerBox,
+          {
+            width: Math.round(size * 0.78),
+            height: Math.round(size * 0.78),
+            borderRadius: 5,
+            borderWidth: 1.8,
+            borderColor: color,
+          },
+        ]}
+      >
+        <View style={{ width: Math.round(size * 0.34), height: Math.round(size * 0.34), borderRadius: 99, backgroundColor: color }} />
+      </View>
+    );
+  }
+  if (kind === 'bot') {
+    return (
+      <View style={[styles.centerBox, { width: size, height: size, gap: 1 }]}>
+        <View style={{ width: 2, height: 3, backgroundColor: color }} />
+        <View
+          style={{
+            width: Math.round(size * 0.78),
+            height: Math.round(size * 0.54),
+            borderRadius: 4,
+            borderWidth: 1.8,
+            borderColor: color,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-evenly',
+          }}
+        >
+          <View style={{ width: 2.5, height: 2.5, borderRadius: 1.5, backgroundColor: color }} />
+          <View style={{ width: 2.5, height: 2.5, borderRadius: 1.5, backgroundColor: color }} />
+        </View>
+      </View>
+    );
+  }
+  return <LayersStackIcon size={size} color={color} />;
+}
+
 const styles = StyleSheet.create({
   centerBox: {
     alignItems: 'center',

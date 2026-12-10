@@ -3,7 +3,7 @@ import {
   Images,
   Layer,
 } from '@maplibre/maplibre-react-native';
-import React, { useMemo } from 'react';
+import React, { memo, useMemo } from 'react';
 import {
   AggregatedGridCellDto,
   IntelligenceMarkerDto,
@@ -19,8 +19,11 @@ import {
 } from '../../store/mapSettingsStore';
 import type { MapThemeMode } from '../nightMap/nightMapTheme';
 
+export const MAP_SYMBOL_TEXT_FONT = ['Noto Sans Regular'];
+
 export const MAP_ICON_ASSETS = {
   'user-arrow': require('../../../assets/map-icons/user-arrow.png'),
+  'destination-pin': require('../../../assets/map-icons/destination-pin.png'),
   'poi-hospital': require('../../../assets/map-icons/poi-hospital.png'),
   'poi-police': require('../../../assets/map-icons/poi-police.png'),
   'poi-pharmacy': require('../../../assets/map-icons/poi-pharmacy.png'),
@@ -45,7 +48,7 @@ interface SafetyMapLayersProps {
   onPressCluster?: (lon: number, lat: number) => void;
 }
 
-export function SafetyMapLayers({
+function SafetyMapLayersInner({
   mapTheme,
   preferences,
   markers,
@@ -58,7 +61,7 @@ export function SafetyMapLayers({
   const isNight = mapTheme === 'night';
 
   const visibleMarkers = useMemo(
-    () => filterMarkersByPreferences(markers, preferences),
+    () => filterMarkersByPreferences(markers, preferences).slice(0, 260),
     [markers, preferences],
   );
 
@@ -68,10 +71,23 @@ export function SafetyMapLayers({
     [safetyZones, preferences, showHeatmaps],
   );
 
-  const safetyZonesGeoJson = useMemo(
-    () => safetyZonesToGeoJson(visibleZones),
-    [visibleZones],
-  );
+  const safetyZonesGeoJson = useMemo(() => {
+    const fc = safetyZonesToGeoJson(visibleZones);
+    if (!isNight) return fc;
+    return {
+      ...fc,
+      features: fc.features.map((f) => {
+        const base = Number(f.properties?.fillOpacity ?? 0.16);
+        return {
+          ...f,
+          properties: {
+            ...f.properties,
+            fillOpacity: Number(Math.min(0.32, base * 1.35).toFixed(2)),
+          },
+        };
+      }),
+    };
+  }, [visibleZones, isNight]);
 
   const markersGeoJson = useMemo(
     () => markersToGeoJson(visibleMarkers),
@@ -87,56 +103,77 @@ export function SafetyMapLayers({
     <>
       <Images images={MAP_ICON_ASSETS} />
 
-      {/* Circular Geographic Safety, Risk & Unknown-Data Zones */}
+      {/* Circular Geographic Safety, Risk & Unknown-Data Zones (pure MapLibre zoom stops for native stability) */}
       <GeoJSONSource
         id="safety-zone-circles"
         data={safetyZonesGeoJson}
+        tolerance={0.5}
         onPress={(e) => {
-          const feature = e.nativeEvent.features?.[0];
-          if (!feature) return;
-          e.stopPropagation();
-          const props = (feature.properties ?? {}) as Record<string, unknown>;
-          const id = String(props.id ?? '');
-          const found = visibleZones.find((z) => z.id === id);
-          if (found) {
-            onPressSafetyZone?.(found);
+          try {
+            const feature = e?.nativeEvent?.features?.[0];
+            if (!feature) return;
+            e.stopPropagation?.();
+            const props = (feature.properties ?? {}) as Record<string, unknown>;
+            const id = String(props.id ?? '');
+            const found = visibleZones.find((z) => z.id === id);
+            if (found) {
+              onPressSafetyZone?.(found);
+            }
+          } catch {
+            // Ignore transient native hit-test misses
           }
         }}
       >
         <Layer
+          id="safety-zone-unknown-fill"
+          type="circle"
+          minzoom={10}
+          filter={['==', ['get', 'zoneLevel'], 'UNKNOWN_DATA']}
+          paint={{
+            'circle-radius': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              10,
+              14,
+              12,
+              24,
+              14,
+              38,
+              16,
+              58,
+            ],
+            'circle-color': ['get', 'color'],
+            'circle-opacity': ['coalesce', ['get', 'fillOpacity'], 0.1],
+            'circle-stroke-width': 1.2,
+            'circle-stroke-color': ['get', 'color'],
+            'circle-stroke-opacity': ['coalesce', ['get', 'strokeOpacity'], 0.45],
+          }}
+        />
+        <Layer
           id="safety-zone-circle-fill"
           type="circle"
           minzoom={9}
+          filter={['!=', ['get', 'zoneLevel'], 'UNKNOWN_DATA']}
           paint={{
             'circle-radius': [
-              '*',
-              ['coalesce', ['get', 'radiusScale'], 1],
-              [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                9,
-                8,
-                11,
-                14,
-                13,
-                24,
-                15,
-                40,
-                17,
-                62,
-              ],
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              9,
+              8,
+              11,
+              14,
+              13,
+              24,
+              15,
+              40,
+              17,
+              60,
             ],
             'circle-color': ['get', 'color'],
-            'circle-opacity': isNight
-              ? ['min', 0.34, ['*', ['coalesce', ['get', 'fillOpacity'], 0.16], 1.4]]
-              : ['coalesce', ['get', 'fillOpacity'], 0.16],
-            'circle-stroke-width': [
-              'case',
-              ['==', ['get', 'zoneLevel'], 'UNKNOWN_DATA'],
-              1.2,
-              1.8,
-            ],
+            'circle-opacity': ['coalesce', ['get', 'fillOpacity'], 0.16],
+            'circle-stroke-width': 1.8,
             'circle-stroke-color': ['get', 'color'],
             'circle-stroke-opacity': ['coalesce', ['get', 'strokeOpacity'], 0.65],
           }}
@@ -148,22 +185,29 @@ export function SafetyMapLayers({
         id="safety-poi-markers"
         data={markersGeoJson}
         cluster
-        clusterRadius={44}
-        clusterMaxZoom={13}
+        clusterRadius={46}
+        clusterMaxZoom={14}
+        tolerance={0.5}
         onPress={(e) => {
-          const feature = e.nativeEvent.features?.[0];
-          if (!feature) return;
-          e.stopPropagation();
-          const props = (feature.properties ?? {}) as Record<string, unknown>;
-          if (props.cluster && feature.geometry.type === 'Point') {
-            const [lon, lat] = feature.geometry.coordinates;
-            onPressCluster?.(lon, lat);
-            return;
-          }
-          const id = String(props.id ?? '');
-          const found = visibleMarkers.find((m) => m.id === id);
-          if (found) {
-            onPressMarker?.(found);
+          try {
+            const feature = e?.nativeEvent?.features?.[0];
+            if (!feature) return;
+            e.stopPropagation?.();
+            const props = (feature.properties ?? {}) as Record<string, unknown>;
+            if (props.cluster && feature.geometry?.type === 'Point') {
+              const coords = feature.geometry.coordinates;
+              if (Array.isArray(coords) && coords.length >= 2) {
+                onPressCluster?.(Number(coords[0]), Number(coords[1]));
+              }
+              return;
+            }
+            const id = String(props.id ?? '');
+            const found = visibleMarkers.find((m) => m.id === id);
+            if (found) {
+              onPressMarker?.(found);
+            }
+          } catch {
+            // Ignore transient native hit-test misses
           }
         }}
       >
@@ -193,6 +237,7 @@ export function SafetyMapLayers({
           filter={['has', 'point_count']}
           layout={{
             'text-field': ['to-string', ['get', 'point_count']],
+            'text-font': MAP_SYMBOL_TEXT_FONT,
             'text-size': 12,
             'text-allow-overlap': true,
           }}
@@ -212,17 +257,19 @@ export function SafetyMapLayers({
               ['linear'],
               ['zoom'],
               10,
-              0.42,
+              0.46,
               13,
-              0.54,
+              0.62,
               16,
-              0.7,
+              0.78,
             ],
             'icon-allow-overlap': true,
+            'icon-ignore-placement': false,
             'symbol-sort-key': ['coalesce', ['get', 'priority'], 2],
             'text-field': preferences.showLabels
               ? ['step', ['zoom'], '', 13.5, ['get', 'name']]
               : '',
+            'text-font': MAP_SYMBOL_TEXT_FONT,
             'text-size': 11,
             'text-offset': [0, 1.45],
             'text-anchor': 'top',
@@ -240,3 +287,5 @@ export function SafetyMapLayers({
     </>
   );
 }
+
+export const SafetyMapLayers = memo(SafetyMapLayersInner);

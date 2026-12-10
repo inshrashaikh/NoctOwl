@@ -17,6 +17,7 @@ import type { RootStackParamList } from '../../App';
 import { logoutApi } from '../api/auth';
 import {
   API_BASE_URL,
+  describeConnectivityError,
   getApiBaseUrl,
   probeAndSwitchReachableApiUrl,
   USB_LOCAL_API_URL,
@@ -132,9 +133,7 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
       setTrips(data);
       setOfflineNotice(null);
     } catch {
-      setOfflineNotice(
-        `Cannot reach ${getApiBaseUrl()}. Open menu -> Server Diagnostics to test connection.`,
-      );
+      setOfflineNotice(describeConnectivityError(getApiBaseUrl()));
     } finally {
       setRefreshing(false);
     }
@@ -174,7 +173,9 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
         setServerCheckStatus(`HTTP ${res.status}`);
       }
     } catch {
-      setServerCheckStatus(`Unreachable: ${target}`);
+      setServerCheckStatus(
+        `Unreachable: ${target} — check phone & laptop are on the same Wi-Fi`,
+      );
     }
   };
 
@@ -231,7 +232,7 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
         : serverMsg ||
           (status
             ? `Server returned HTTP ${status}`
-            : `Cannot reach ${getApiBaseUrl()}. If using USB, re-run adb reverse tcp:3000 tcp:3000.`);
+            : describeConnectivityError(getApiBaseUrl()));
       Alert.alert('Failed to Create Trip', detail);
     }
   };
@@ -414,10 +415,18 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
                   onChangeText={setServerInput}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  placeholder="http://127.0.0.1:3000"
+                  placeholder="http://192.168.x.x:3000"
                   placeholderTextColor="#64748B"
                 />
                 <View style={styles.serverActions}>
+                  {API_BASE_URL !== USB_LOCAL_API_URL && (
+                    <Pressable
+                      style={styles.serverChip}
+                      onPress={() => void handleSaveAndTestServer(API_BASE_URL)}
+                    >
+                      <Text style={styles.serverChipText}>Wi-Fi LAN</Text>
+                    </Pressable>
+                  )}
                   <Pressable
                     style={styles.serverChip}
                     onPress={() =>
@@ -426,14 +435,6 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
                   >
                     <Text style={styles.serverChipText}>USB (127.0.0.1)</Text>
                   </Pressable>
-                  {API_BASE_URL !== USB_LOCAL_API_URL && (
-                    <Pressable
-                      style={styles.serverChip}
-                      onPress={() => void handleSaveAndTestServer(API_BASE_URL)}
-                    >
-                      <Text style={styles.serverChipText}>LAN Default</Text>
-                    </Pressable>
-                  )}
                   <Pressable
                     style={styles.serverChip}
                     onPress={() => void handleAutoDetectServer()}
@@ -560,6 +561,7 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
         onToggleVoiceGuidance={toggleVoiceGuidance}
         availableRoleModules={availableRoleModules}
         activeRoleModule={activeRoleModule}
+        activeTripFilter={tripFilter}
         onSelectTripFilter={setTripFilter}
         onNavigate={(screen, params) => {
           if (screen === 'RoleDashboard') {

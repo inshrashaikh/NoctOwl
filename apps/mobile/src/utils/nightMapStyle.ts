@@ -121,6 +121,7 @@ export const NIGHT_MAP_STYLE_VECTOR_URL =
 export const NIGHT_MAP_STYLE: StyleSpecification = {
   version: 8,
   name: 'NoctOwl Night Intelligence',
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
   sources: {
     'carto-dark': {
       type: 'raster',

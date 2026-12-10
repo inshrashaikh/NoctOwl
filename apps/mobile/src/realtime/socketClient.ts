@@ -2,6 +2,7 @@ import { io, Socket } from 'socket.io-client';
 import {
   API_BASE_URL,
   getApiBaseUrl,
+  getSocketBaseUrl,
   probeAndSwitchReachableApiUrl,
   refreshAuthSession,
 } from '../api/client';
@@ -63,8 +64,22 @@ class TrackingSocketClient {
   private connectedUrl: string | null = null;
 
   connect(token: string): void {
-    if (this.socket?.connected) {
+    const baseUrl =
+      typeof getSocketBaseUrl === 'function'
+        ? getSocketBaseUrl()
+        : typeof getApiBaseUrl === 'function'
+          ? getApiBaseUrl()
+          : API_BASE_URL;
+
+    if (this.socket?.connected && this.connectedUrl === baseUrl) {
       return;
+    }
+
+    if (this.socket) {
+      this.socket.removeAllListeners();
+      this.socket.disconnect();
+      this.socket = null;
+      this.connectedUrl = null;
     }
 
     if (isAccessTokenExpired(token) && !this.refreshingAuth) {
@@ -83,8 +98,6 @@ class TrackingSocketClient {
       return;
     }
 
-    const baseUrl =
-      typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : API_BASE_URL;
     this.connectedUrl = baseUrl;
     this.socket = io(`${baseUrl}/tracking`, {
       auth: (cb) => {
@@ -138,7 +151,11 @@ class TrackingSocketClient {
       return;
     }
     const currentStoreUrl =
-      typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : API_BASE_URL;
+      typeof getSocketBaseUrl === 'function'
+        ? getSocketBaseUrl()
+        : typeof getApiBaseUrl === 'function'
+          ? getApiBaseUrl()
+          : API_BASE_URL;
     const token = useAuthStore.getState().accessToken;
     if (!token) {
       return;

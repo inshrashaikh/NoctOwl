@@ -579,3 +579,21 @@ Execute strictly in dependency order:
 - **Backend / Seed:** `infrastructure/scripts/import-osm-pbf-pois.py`, `apps/api/src/maps/night-intelligence.types.ts`, `apps/api/src/maps/night-intelligence.service.ts`, `apps/api/src/maps/night-intelligence.service.spec.ts`.
 - **Mobile Store & Map Components:** `apps/mobile/src/store/mapSettingsStore.ts`, `apps/mobile/src/utils/nightMapStyle.ts`, `apps/mobile/src/utils/navigationProgress.ts`, `apps/mobile/src/location/voiceGuidance.ts`, `apps/mobile/src/components/map/SafetyMapLayers.tsx`, `apps/mobile/src/components/map/MapFilterSheet.tsx`, `apps/mobile/src/components/navigation/AppDrawer.tsx`, `apps/mobile/src/components/nightMap/*`.
 - **Mobile Screens & Navigation:** `apps/mobile/App.tsx`, `LiveMapScreen.tsx`, `NightIntelligenceMapScreen.tsx`, `TripListScreen.tsx`, `TripDetailScreen.tsx`, `LoginScreen.tsx`, `OnboardingScreen.tsx`, `GuardiansScreen.tsx`, `ContactsScreen.tsx`, `RoleDashboardScreen.tsx`, `SafetyBotScreen.tsx`, `components/roles/*`, `components/bot/*`.
+
+---
+
+## 20. Third-Pass Common-Features Stabilization & Wireless LAN Report (2026-12-10)
+
+### 1. Root Causes Fixed
+1. **Explore Safety Map Crash & Lag (`NightIntelligenceMapScreen` / `SafetyMapLayers`):**
+   - Native MapLibre expression violation: `safety-zone-circle-fill` / `halo` nested `['interpolate', ['linear'], ['zoom'], ...]` inside `['*', ['coalesce', ['get', 'radiusScale'], 1], ...]` and `'circle-opacity'` used `['min', 0.34, ['*', ...]]`; fixed using pure root-level zoom `interpolate` expressions (`safety-zone-unknown-fill` + `safety-zone-circle-fill`) and JS-level night opacity selection.
+   - `onRegionDidChange` -> `setZoomLevel` triggering `[zoomLevel]` in `loadIntelligence` `useCallback` caused continuous API re-fetches and `GeoJSONSource` supercluster rebuilds on every pan/zoom frame, worsened by `preferredFramesPerSecond={60}` and un-memoized `SafetyMapLayers` props; fixed with `750m` fetch hysteresis, `zoomLevelRef`, `React.memo(SafetyMapLayers)`, capped `260` markers, defensive `onPress` guards, and `mountedRef`/`fetchSeqRef` async unmount guards.
+2. **USB Loopback Lock-In (`start.sh`, `authStore.ts`, `client.ts`, Android Manifest):**
+   - `start.sh` previously forced `MOBILE_API_URL=http://127.0.0.1:3000` whenever `USB_TUNNEL_ACTIVE=true`, and `authStore.hydrateFromDb()` preserved stale `127.0.0.1` from SQLite over non-loopback `EXPO_PUBLIC_API_URL`. Fixed so Wi-Fi LAN (`http://192.168.1.7:3000`) stays primary unless `NOCTOWL_USE_USB_API=true`, REST/Socket URLs stay synced (`getSocketBaseUrl()`), `network_security_config.xml` restricts production builds to HTTPS (`NOCTOWL_PROD_HTTPS=true`), and `docs/plans/wifi-lan-dev-setup.md` documents zero-USB LAN usage.
+3. **Interactive Hamburger Drawer & Dedicated Destination Markers:**
+   - Replaced emoji/plain drawer text with vector `DrawerGlyphIcon` badges, non-clickable `SectionHeading` dividers, `ChevronRightIcon` nav cues, and active/pressed state styling (`AppDrawer.tsx`).
+   - Added dedicated `destination-pin.png` symbol markers (`icon-anchor: 'bottom'`) with destination name labels on `NightIntelligenceMapScreen`, `TripDetailScreen`, and `LiveMapScreen` (preserving across Light/Night themes).
+
+### 2. Remaining Milestones (Out of Scope for Current Pass)
+- **Guardian Module (`TASK-009 / 010`):** Guardian dashboard, invite workflows, and live monitoring remain paused until separate product requirements are provided (existing Guardian code preserved intact).
+- **Offline Tile Pack & Background Doze Soak (`TASK-012 / 013`):** MapLibre `OfflineManager` tile pack download and multi-hour OEM Doze tests remain planned.

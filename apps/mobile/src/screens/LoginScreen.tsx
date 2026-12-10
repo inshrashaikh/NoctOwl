@@ -14,7 +14,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { requestOtp, verifyOtp } from '../api/auth';
-import { getApiBaseUrl, USB_LOCAL_API_URL } from '../api/client';
+import {
+  API_BASE_URL,
+  describeConnectivityError,
+  getApiBaseUrl,
+  USB_LOCAL_API_URL,
+} from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { LIGHT_UI_THEME } from '../theme/noctowlTheme';
 
@@ -52,7 +57,9 @@ export function LoginScreen(): React.JSX.Element {
         setServerStatus(`HTTP ${res.status}`);
       }
     } catch {
-      setServerStatus('Unreachable from phone');
+      setServerStatus(
+        'Unreachable — check phone & laptop are on the same Wi-Fi network',
+      );
     }
   };
 
@@ -69,7 +76,7 @@ export function LoginScreen(): React.JSX.Element {
     } catch {
       Alert.alert(
         'API Connectivity Error',
-        `Unable to reach ${getApiBaseUrl()}. Tap "Server URL" below to switch to USB (127.0.0.1:3000) or your laptop LAN IP.`,
+        describeConnectivityError(getApiBaseUrl()),
       );
       setShowServerConfig(true);
     } finally {
@@ -188,17 +195,25 @@ export function LoginScreen(): React.JSX.Element {
             {showServerConfig && (
               <View style={styles.serverBox}>
                 <View style={styles.presetRow}>
-                  <Pressable
-                    style={styles.presetBtn}
-                    onPress={() => void handleSaveAndTestServer(USB_LOCAL_API_URL)}
-                  >
-                    <Text style={styles.presetBtnText}>USB (127.0.0.1:3000)</Text>
-                  </Pressable>
+                  {API_BASE_URL !== USB_LOCAL_API_URL && (
+                    <Pressable
+                      style={styles.presetBtn}
+                      onPress={() => void handleSaveAndTestServer(API_BASE_URL)}
+                    >
+                      <Text style={styles.presetBtnText}>Wi-Fi LAN Default</Text>
+                    </Pressable>
+                  )}
                   <Pressable
                     style={styles.presetBtn}
                     onPress={() => void handleSaveAndTestServer('http://10.42.0.1:3000')}
                   >
                     <Text style={styles.presetBtnText}>Hotspot (10.42.0.1)</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.presetBtn}
+                    onPress={() => void handleSaveAndTestServer(USB_LOCAL_API_URL)}
+                  >
+                    <Text style={styles.presetBtnText}>USB (127.0.0.1)</Text>
                   </Pressable>
                 </View>
                 <TextInput

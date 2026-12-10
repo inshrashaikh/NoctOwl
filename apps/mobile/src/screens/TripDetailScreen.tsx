@@ -56,7 +56,10 @@ import {
   ThemeToggleIcon,
 } from '../components/icons/NavIcons';
 import { MapLayerControlSheet } from '../components/map/MapLayerControlSheet';
-import { SafetyMapLayers } from '../components/map/SafetyMapLayers';
+import {
+  MAP_SYMBOL_TEXT_FONT,
+  SafetyMapLayers,
+} from '../components/map/SafetyMapLayers';
 import { SafetyZoneDetailSheet } from '../components/map/SafetyZoneDetailSheet';
 import { MarkerDetailSheet } from '../components/nightMap/MarkerDetailSheet';
 import { getMapOverlayTheme } from '../components/nightMap/nightMapTheme';
@@ -869,12 +872,33 @@ export function TripDetailScreen({
     [recordedTrail],
   );
 
+  const handlePressSafetyMarker = useCallback(
+    (m: IntelligenceMarkerDto) => setSelectedMarker(m),
+    [],
+  );
+
+  const handlePressSafetyZone = useCallback(
+    (z: SafetyZoneFeatureDto) => setSelectedSafetyZone(z),
+    [],
+  );
+
+  const handlePressSafetyCluster = useCallback(
+    (lon: number, lat: number) => {
+      cameraRef.current?.easeTo({
+        center: [lon, lat],
+        zoom: 15,
+        duration: 300,
+      });
+    },
+    [],
+  );
+
   const selectedPointsGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
     const features: GeoJSON.Feature[] = [];
     if (originCoords) {
       features.push({
         type: 'Feature',
-        properties: { kind: 'origin' },
+        properties: { kind: 'origin', label: 'Origin' },
         geometry: {
           type: 'Point',
           coordinates: [originCoords.lon, originCoords.lat],
@@ -882,9 +906,18 @@ export function TripDetailScreen({
       });
     }
     if (selectedDestination) {
+      const cleanTripDest =
+        trip?.title && !trip.title.startsWith('Night Trip ')
+          ? trip.title.replace(/^Safe Route to\s+/i, '')
+          : null;
+      const destLabel = (
+        selectedDestination.label ||
+        cleanTripDest ||
+        (isCompletedOrCancelled ? 'Destination (Completed)' : 'Destination')
+      ).slice(0, 32);
       features.push({
         type: 'Feature',
-        properties: { kind: 'destination' },
+        properties: { kind: 'destination', label: destLabel },
         geometry: {
           type: 'Point',
           coordinates: [selectedDestination.lon, selectedDestination.lat],
@@ -892,7 +925,7 @@ export function TripDetailScreen({
       });
     }
     return { type: 'FeatureCollection', features };
-  }, [originCoords, selectedDestination]);
+  }, [originCoords, selectedDestination, trip?.title, isCompletedOrCancelled]);
 
   const completedSummary = useMemo(
     () =>
@@ -1360,15 +1393,9 @@ export function TripDetailScreen({
                   markers={intelligence?.markers ?? []}
                   safetyZones={intelligence?.layers.safetyZones ?? []}
                   showHeatmaps
-                  onPressMarker={(m) => setSelectedMarker(m)}
-                  onPressSafetyZone={(z) => setSelectedSafetyZone(z)}
-                  onPressCluster={(lon, lat) =>
-                    cameraRef.current?.easeTo({
-                      center: [lon, lat],
-                      zoom: 15,
-                      duration: 300,
-                    })
-                  }
+                  onPressMarker={handlePressSafetyMarker}
+                  onPressSafetyZone={handlePressSafetyZone}
+                  onPressCluster={handlePressSafetyCluster}
                 />
 
                 {storedPlannedRouteGeoJson.features.length > 0 && (
@@ -1457,19 +1484,76 @@ export function TripDetailScreen({
                     data={selectedPointsGeoJson}
                   >
                     <Layer
-                      id="selectedEndpointsCircle"
+                      id="selectedOriginCircle"
                       type="circle"
+                      filter={['==', ['get', 'kind'], 'origin']}
                       paint={{
                         'circle-radius': 8,
-                        'circle-color': [
-                          'match',
-                          ['get', 'kind'],
-                          'origin',
-                          '#2563EB',
-                          '#059669',
-                        ],
+                        'circle-color': '#2563EB',
                         'circle-stroke-width': 2.5,
                         'circle-stroke-color': '#FFFFFF',
+                      }}
+                    />
+                    <Layer
+                      id="selectedOriginLabel"
+                      type="symbol"
+                      filter={['==', ['get', 'kind'], 'origin']}
+                      layout={{
+                        'text-field': ['get', 'label'],
+                        'text-font': MAP_SYMBOL_TEXT_FONT,
+                        'text-size': 11,
+                        'text-offset': [0, -1.4],
+                        'text-anchor': 'bottom',
+                        'text-optional': true,
+                        'text-allow-overlap': false,
+                      }}
+                      paint={{
+                        'text-color':
+                          mapTheme === 'night' ? '#BFDBFE' : '#1E3A8A',
+                        'text-halo-color':
+                          mapTheme === 'night' ? '#0F172A' : '#FFFFFF',
+                        'text-halo-width': 1.8,
+                      }}
+                    />
+                    <Layer
+                      id="selectedDestinationHalo"
+                      type="circle"
+                      filter={['==', ['get', 'kind'], 'destination']}
+                      paint={{
+                        'circle-radius': 8,
+                        'circle-color': isCompletedOrCancelled
+                          ? '#059669'
+                          : '#DC2626',
+                        'circle-opacity': 0.28,
+                        'circle-stroke-width': 2,
+                        'circle-stroke-color': '#FFFFFF',
+                      }}
+                    />
+                    <Layer
+                      id="selectedDestinationPin"
+                      type="symbol"
+                      filter={['==', ['get', 'kind'], 'destination']}
+                      layout={{
+                        'icon-image': 'destination-pin',
+                        'icon-size': 0.78,
+                        'icon-anchor': 'bottom',
+                        'icon-allow-overlap': true,
+                        'icon-ignore-placement': true,
+                        'text-field': ['get', 'label'],
+                        'text-font': MAP_SYMBOL_TEXT_FONT,
+                        'text-size': 11.5,
+                        'text-offset': [0, 0.35],
+                        'text-anchor': 'top',
+                        'text-max-width': 12,
+                        'text-optional': true,
+                        'text-allow-overlap': false,
+                      }}
+                      paint={{
+                        'text-color':
+                          mapTheme === 'night' ? '#FECACA' : '#991B1B',
+                        'text-halo-color':
+                          mapTheme === 'night' ? '#0F172A' : '#FFFFFF',
+                        'text-halo-width': 2,
                       }}
                     />
                   </ShapeSource>
@@ -1699,29 +1783,33 @@ export function TripDetailScreen({
         onClose={() => setShowLayersSheet(false)}
       />
 
-      <SafetyZoneDetailSheet
-        zone={selectedSafetyZone}
-        mapTheme={mapTheme}
-        onClose={() => setSelectedSafetyZone(null)}
-      />
+      {selectedSafetyZone ? (
+        <SafetyZoneDetailSheet
+          zone={selectedSafetyZone}
+          mapTheme={mapTheme}
+          onClose={() => setSelectedSafetyZone(null)}
+        />
+      ) : null}
 
-      <MarkerDetailSheet
-        marker={selectedMarker}
-        distanceMeters={null}
-        mapTheme={mapTheme}
-        onClose={() => setSelectedMarker(null)}
-        onNavigateSafeRoute={(lat, lon, label) => {
-          setSelectedMarker(null);
-          if (!isCompletedOrCancelled) {
-            handleSelectDestination({ lat, lon, label });
-          } else {
-            navigation.navigate('NightIntelligenceMap', {
-              initialLat: lat,
-              initialLon: lon,
-            });
-          }
-        }}
-      />
+      {selectedMarker ? (
+        <MarkerDetailSheet
+          marker={selectedMarker}
+          distanceMeters={null}
+          mapTheme={mapTheme}
+          onClose={() => setSelectedMarker(null)}
+          onNavigateSafeRoute={(lat, lon, label) => {
+            setSelectedMarker(null);
+            if (!isCompletedOrCancelled) {
+              handleSelectDestination({ lat, lon, label });
+            } else {
+              navigation.navigate('NightIntelligenceMap', {
+                initialLat: lat,
+                initialLon: lon,
+              });
+            }
+          }}
+        />
+      ) : null}
     </ScrollView>
   );
 }

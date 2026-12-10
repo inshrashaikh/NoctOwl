@@ -59,10 +59,10 @@ export function SafetyZoneDetailSheet({
   zone,
   mapTheme = 'light',
   onClose,
-}: Props): React.JSX.Element {
+}: Props): React.JSX.Element | null {
   const theme = getMapOverlayTheme(mapTheme);
   const insets = useSafeAreaInsets();
-  if (!zone) return <></>;
+  if (!zone) return null;
 
   const zoneMeta = getZoneAccent(zone.zoneLevel, theme);
   const verification = getVerificationBadge(zone.verificationStatus, mapTheme);

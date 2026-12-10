@@ -10,8 +10,13 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  LIGHT_UI_THEME,
+  ROLE_MODULE_META,
+  RoleModuleKey,
+} from '../../theme/noctowlTheme';
+import { ChevronRightIcon, DrawerGlyphIcon } from '../icons/NavIcons';
 import type { MapThemeMode } from '../nightMap/nightMapTheme';
-import { LIGHT_UI_THEME, ROLE_MODULE_META, RoleModuleKey } from '../../theme/noctowlTheme';
 
 export type TripHistoryFilter = 'ALL' | 'ACTIVE' | 'COMPLETED';
 
@@ -24,6 +29,7 @@ interface AppDrawerProps {
   onToggleVoiceGuidance: () => void;
   availableRoleModules: RoleModuleKey[];
   activeRoleModule: RoleModuleKey | null;
+  activeTripFilter?: TripHistoryFilter;
   onSelectTripFilter: (filter: TripHistoryFilter) => void;
   onNavigate: (
     route:
@@ -39,34 +45,76 @@ interface AppDrawerProps {
   onSignOut: () => void;
 }
 
-function DrawerRow({
+type GlyphKind = Parameters<typeof DrawerGlyphIcon>[0]['kind'];
+
+function SectionHeading({ label }: { label: string }): React.JSX.Element {
+  return (
+    <View style={styles.sectionHeader} accessibilityRole="header">
+      <Text style={styles.sectionLabel}>{label}</Text>
+      <View style={styles.sectionDivider} />
+    </View>
+  );
+}
+
+function DrawerNavItem({
   title,
   subtitle,
+  icon,
+  accent = LIGHT_UI_THEME.accentPrimary,
+  iconBg = '#EFF6FF',
   badge,
-  accent,
+  selected = false,
+  navigatesScreen = true,
   onPress,
 }: {
   title: string;
   subtitle?: string;
-  badge?: string;
+  icon: GlyphKind;
   accent?: string;
+  iconBg?: string;
+  badge?: string;
+  selected?: boolean;
+  navigatesScreen?: boolean;
   onPress: () => void;
 }): React.JSX.Element {
   return (
     <Pressable
-      style={styles.row}
+      style={({ pressed }) => [
+        styles.row,
+        selected && styles.rowSelected,
+        pressed && styles.rowPressed,
+      ]}
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityHint={navigatesScreen ? `Opens ${title}` : undefined}
     >
-      <View style={[styles.dot, { backgroundColor: accent ?? LIGHT_UI_THEME.accentPrimary }]} />
-      <View style={{ flex: 1 }}>
-        <Text style={styles.rowTitle}>{title}</Text>
-        {subtitle ? <Text style={styles.rowSub}>{subtitle}</Text> : null}
+      <View style={[styles.iconBox, { backgroundColor: iconBg }]}>
+        <DrawerGlyphIcon kind={icon} size={18} color={accent} />
+      </View>
+      <View style={styles.rowTextWrap}>
+        <Text
+          style={[styles.rowTitle, selected && styles.rowTitleSelected]}
+          numberOfLines={1}
+        >
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text style={styles.rowSub} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        ) : null}
       </View>
       {badge ? (
         <View style={styles.badge}>
           <Text style={styles.badgeText}>{badge}</Text>
         </View>
+      ) : null}
+      {navigatesScreen ? (
+        <ChevronRightIcon
+          size={16}
+          color={selected ? LIGHT_UI_THEME.accentPrimary : '#94A3B8'}
+        />
       ) : null}
     </Pressable>
   );
@@ -81,6 +129,7 @@ export function AppDrawer({
   onToggleVoiceGuidance,
   availableRoleModules,
   activeRoleModule,
+  activeTripFilter = 'ALL',
   onSelectTripFilter,
   onNavigate,
   onToggleServerSettings,
@@ -117,11 +166,14 @@ export function AppDrawer({
             <View style={{ flex: 1 }}>
               <Text style={styles.brandTitle}>NoctOwl</Text>
               <Text style={styles.brandSub}>
-                Chhatrapati Sambhajinagar Safety &amp; Navigation
+                Chhatrapati Sambhajinagar Safety
               </Text>
             </View>
             <Pressable
-              style={styles.closeBtn}
+              style={({ pressed }) => [
+                styles.closeBtn,
+                pressed && { opacity: 0.72 },
+              ]}
               onPress={onClose}
               accessibilityRole="button"
               accessibilityLabel="Close navigation drawer"
@@ -130,23 +182,33 @@ export function AppDrawer({
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
+          >
             {/* My Account */}
-            <Text style={styles.sectionLabel}>MY ACCOUNT</Text>
-            <DrawerRow
+            <SectionHeading label="MY ACCOUNT" />
+            <DrawerNavItem
               title="Profile & Preferences"
-              subtitle="Safety roles, shift preferences & consents"
+              subtitle="Safety roles, route prefs & consents"
+              icon="user"
+              accent="#2563EB"
+              iconBg="#EFF6FF"
               onPress={() => navigateAndClose('Onboarding')}
             />
             {availableRoleModules.map((key) => {
               const meta = ROLE_MODULE_META[key];
+              const isSelected = key === activeRoleModule;
               return (
-                <DrawerRow
+                <DrawerNavItem
                   key={key}
                   title={meta.title}
                   subtitle={meta.subtitle}
-                  badge={key === activeRoleModule ? 'Active' : undefined}
+                  icon="role"
+                  badge={isSelected ? 'Active' : undefined}
+                  selected={isSelected}
                   accent={meta.accent}
+                  iconBg={meta.accentTint}
                   onPress={() =>
                     navigateAndClose('RoleDashboard', { moduleKey: key })
                   }
@@ -155,19 +217,30 @@ export function AppDrawer({
             })}
 
             {/* Journeys */}
-            <Text style={styles.sectionLabel}>JOURNEYS</Text>
-            <DrawerRow
+            <SectionHeading label="JOURNEYS" />
+            <DrawerNavItem
               title="All Journeys"
-              subtitle="View planned, active, and past trips"
+              subtitle="Planned, active & recorded trips"
+              icon="trips"
+              accent="#2563EB"
+              iconBg="#EFF6FF"
+              selected={activeTripFilter === 'ALL'}
+              badge={activeTripFilter === 'ALL' ? 'Selected' : undefined}
+              navigatesScreen={false}
               onPress={() => {
                 onSelectTripFilter('ALL');
                 onClose();
               }}
             />
-            <DrawerRow
+            <DrawerNavItem
               title="Completed Trips History"
-              subtitle="Review recorded routes & completion stats"
+              subtitle="Review full route trails & times"
+              icon="completed"
               accent={LIGHT_UI_THEME.accentEmerald}
+              iconBg="#ECFDF5"
+              selected={activeTripFilter === 'COMPLETED'}
+              badge={activeTripFilter === 'COMPLETED' ? 'Selected' : undefined}
+              navigatesScreen={false}
               onPress={() => {
                 onSelectTripFilter('COMPLETED');
                 onClose();
@@ -175,40 +248,52 @@ export function AppDrawer({
             />
 
             {/* Safety */}
-            <Text style={styles.sectionLabel}>SAFETY</Text>
-            <DrawerRow
-              title="Guardians & Escalation"
-              subtitle="Manage trusted contacts and alert delays"
+            <SectionHeading label="SAFETY" />
+            <DrawerNavItem
+              title="Trusted Guardians"
+              subtitle="Escalation delays & contacts"
+              icon="shield"
               accent={LIGHT_UI_THEME.accentDanger}
+              iconBg="#FEF2F2"
               onPress={() => navigateAndClose('Guardians')}
             />
-            <DrawerRow
-              title="Offline Emergency Contacts"
-              subtitle="Cached local phone contacts for SOS fallback"
+            <DrawerNavItem
+              title="Emergency Contacts"
+              subtitle="Offline SMS & dial fallback list"
+              icon="phone"
               accent={LIGHT_UI_THEME.accentAmber}
+              iconBg="#FFFBEB"
               onPress={() => navigateAndClose('Contacts')}
             />
-            <DrawerRow
+            <DrawerNavItem
               title="NoctOwl Offline Safety Bot"
-              subtitle="Hands-free check-in, duress & escape guidance"
+              subtitle="Voice check-in & escape assistant"
+              icon="bot"
               accent="#0891B2"
+              iconBg="#ECFEFF"
               onPress={() => navigateAndClose('SafetyBot')}
             />
 
             {/* Map & Information */}
-            <Text style={styles.sectionLabel}>MAP &amp; INFORMATION</Text>
-            <DrawerRow
-              title="Safety Map, Safe Havens & Insights"
-              subtitle="Circular risk zones, hospitals, police & community reports"
+            <SectionHeading label="MAP & INFORMATION" />
+            <DrawerNavItem
+              title="Explore Safety Map"
+              subtitle="Risk circles, hospitals & safe havens"
+              icon="map"
+              accent="#2563EB"
+              iconBg="#EFF6FF"
               onPress={() => navigateAndClose('NightIntelligenceMap')}
             />
             <View style={styles.switchRow}>
-              <View style={{ flex: 1, marginRight: 10 }}>
+              <View style={[styles.iconBox, { backgroundColor: '#F1F5F9' }]}>
+                <DrawerGlyphIcon kind="night" size={18} color="#334155" />
+              </View>
+              <View style={styles.rowTextWrap}>
                 <Text style={styles.rowTitle}>Night Map Style</Text>
-                <Text style={styles.rowSub}>
+                <Text style={styles.rowSub} numberOfLines={1}>
                   {mapTheme === 'night'
-                    ? 'Dark vector style enabled on map screens'
-                    : 'Light daylight map style (default)'}
+                    ? 'Dark vector style enabled'
+                    : 'Light daylight map (default)'}
                 </Text>
               </View>
               <Switch
@@ -219,10 +304,13 @@ export function AppDrawer({
               />
             </View>
             <View style={styles.switchRow}>
-              <View style={{ flex: 1, marginRight: 10 }}>
+              <View style={[styles.iconBox, { backgroundColor: '#ECFDF5' }]}>
+                <DrawerGlyphIcon kind="voice" size={18} color="#059669" />
+              </View>
+              <View style={styles.rowTextWrap}>
                 <Text style={styles.rowTitle}>Voice Turn Guidance</Text>
-                <Text style={styles.rowSub}>
-                  Spoken turn-by-turn &amp; reroute announcements
+                <Text style={styles.rowSub} numberOfLines={1}>
+                  Spoken maneuver &amp; reroute cues
                 </Text>
               </View>
               <Switch
@@ -234,40 +322,58 @@ export function AppDrawer({
             </View>
 
             {/* Application */}
-            <Text style={styles.sectionLabel}>APPLICATION</Text>
-            <DrawerRow
-              title="Server & Sync Diagnostics"
-              subtitle="Test or change local/USB backend URL"
+            <SectionHeading label="APPLICATION" />
+            <DrawerNavItem
+              title="Server & Wi-Fi Diagnostics"
+              subtitle="Switch LAN IPv4 / USB backend URL"
+              icon="server"
               accent="#475569"
+              iconBg="#F1F5F9"
               onPress={() => {
                 onClose();
                 onToggleServerSettings();
               }}
             />
-            <DrawerRow
+            <DrawerNavItem
               title="About NoctOwl"
-              subtitle="Coverage bounds, data honesty & sources"
+              subtitle="Coverage bounds & data provenance"
+              icon="info"
               accent="#64748B"
+              iconBg="#F1F5F9"
+              navigatesScreen={false}
               onPress={() => {
                 Alert.alert(
                   'About NoctOwl',
-                  'Safety-oriented night-travel companion focused on Chhatrapati Sambhajinagar. Routing uses Valhalla local OSM tiles; facility POIs come from OpenStreetMap Contributors (ODbL-1.0); safety corridors derive from seeded local risk audits and user reports. Missing data never implies zero risk.',
+                  'Safety-oriented night-travel companion focused on Chhatrapati Sambhajinagar. Routing uses Valhalla local OSM tiles; facility POIs come from OpenStreetMap Contributors (ODbL-1.0); safety zones reflect seeded local corridor audits and user reports. Missing data never implies zero risk.',
                 );
               }}
             />
+
             <Pressable
-              style={styles.signOutBtn}
+              style={({ pressed }) => [
+                styles.signOutBtn,
+                pressed && { backgroundColor: '#FEE2E2' },
+              ]}
               onPress={() => {
                 onClose();
                 onSignOut();
               }}
               accessibilityRole="button"
             >
+              <DrawerGlyphIcon
+                kind="logout"
+                size={17}
+                color={LIGHT_UI_THEME.accentDanger}
+              />
               <Text style={styles.signOutText}>Sign Out</Text>
             </Pressable>
           </ScrollView>
         </View>
-        <Pressable style={styles.scrim} onPress={onClose} />
+        <Pressable
+          style={styles.scrim}
+          onPress={onClose}
+          accessibilityLabel="Close drawer backdrop"
+        />
       </View>
     </Modal>
   );
@@ -280,15 +386,15 @@ const styles = StyleSheet.create({
   },
   scrim: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    backgroundColor: 'rgba(15, 23, 42, 0.48)',
   },
   drawer: {
-    width: '84%',
-    maxWidth: 330,
+    width: '86%',
+    maxWidth: 340,
     backgroundColor: LIGHT_UI_THEME.bgSurface,
     borderRightWidth: 1,
     borderRightColor: LIGHT_UI_THEME.borderSubtle,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
   },
   drawerHeader: {
     flexDirection: 'row',
@@ -297,7 +403,7 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: LIGHT_UI_THEME.borderSubtle,
-    marginBottom: 8,
+    marginBottom: 4,
   },
   brandTitle: {
     fontSize: 20,
@@ -312,9 +418,9 @@ const styles = StyleSheet.create({
   closeBtn: {
     backgroundColor: LIGHT_UI_THEME.bgMuted,
     borderRadius: 10,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    minHeight: 38,
+    minHeight: 40,
     justifyContent: 'center',
   },
   closeText: {
@@ -322,40 +428,67 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: LIGHT_UI_THEME.textPrimary,
   },
+  scrollContent: {
+    paddingBottom: 12,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 16,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
   sectionLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.9,
     color: LIGHT_UI_THEME.textMuted,
-    marginTop: 14,
-    marginBottom: 4,
+  },
+  sectionDivider: {
+    flex: 1,
+    height: 1,
+    backgroundColor: LIGHT_UI_THEME.borderSubtle,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: LIGHT_UI_THEME.borderSubtle,
-    minHeight: 50,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    minHeight: 52,
     gap: 10,
+    marginBottom: 3,
   },
-  switchRow: {
-    flexDirection: 'row',
+  rowSelected: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+  },
+  rowPressed: {
+    backgroundColor: '#F1F5F9',
+    opacity: 0.9,
+  },
+  iconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: LIGHT_UI_THEME.borderSubtle,
-    minHeight: 54,
+    justifyContent: 'center',
   },
-  dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+  rowTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   rowTitle: {
     fontSize: 14,
     fontWeight: '600',
     color: LIGHT_UI_THEME.textPrimary,
+  },
+  rowTitleSelected: {
+    color: LIGHT_UI_THEME.accentPrimary,
+    fontWeight: '700',
   },
   rowSub: {
     fontSize: 11,
@@ -373,15 +506,27 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
   },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 12,
+    minHeight: 54,
+    gap: 10,
+    marginBottom: 3,
+  },
   signOutBtn: {
-    marginTop: 18,
+    marginTop: 16,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#FECACA',
     backgroundColor: '#FEF2F2',
     paddingVertical: 12,
+    flexDirection: 'row',
+    gap: 8,
     alignItems: 'center',
-    minHeight: 46,
+    minHeight: 48,
     justifyContent: 'center',
   },
   signOutText: {

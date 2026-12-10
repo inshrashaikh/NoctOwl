@@ -109,6 +109,18 @@ if [ "${#MISSING_VARS[@]}" -gt 0 ]; then
   error "Missing required non-empty variable(s) in $ROOT/.env: ${MISSING_VARS[*]}"
 fi
 
+# Ensure LAN development origins are allowed by API CORS when using Wi-Fi without USB
+if [ "$LAN_IP" != "localhost" ]; then
+  BASE_CORS="${CORS_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:3002}"
+  for origin in "http://$LAN_IP:3000" "http://$LAN_IP:3002"; do
+    case ",$BASE_CORS," in
+      *",$origin,"*) ;;
+      *) BASE_CORS="$BASE_CORS,$origin" ;;
+    esac
+  done
+  export CORS_ORIGINS="$BASE_CORS"
+fi
+
 # ── 1. Docker Compose Stack ────────────────────────────────
 info "Starting Docker services (API · Web · AI · DB · Redis · MinIO · Observability · Valhalla)…"
 
@@ -164,8 +176,10 @@ if [ -n "$ADB_BIN" ]; then
 fi
 
 # ── 4. Expo Mobile Dev Server ───────────────────────────────
+# Prefer Wi-Fi LAN URL whenever LAN_IP is detected so the phone does NOT depend on a USB cable.
+# Pass NOCTOWL_USE_USB_API=true only when explicitly testing over ADB USB loopback (127.0.0.1).
 MOBILE_API_URL="http://$LAN_IP:3000"
-if [ "$USB_TUNNEL_ACTIVE" = true ]; then
+if [ "${NOCTOWL_USE_USB_API:-false}" = "true" ] && [ "$USB_TUNNEL_ACTIVE" = true ]; then
   MOBILE_API_URL="http://127.0.0.1:3000"
 fi
 

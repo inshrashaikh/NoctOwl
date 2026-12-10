@@ -53,7 +53,10 @@ import {
   ThemeToggleIcon,
 } from '../components/icons/NavIcons';
 import { MapLayerControlSheet } from '../components/map/MapLayerControlSheet';
-import { SafetyMapLayers } from '../components/map/SafetyMapLayers';
+import {
+  MAP_SYMBOL_TEXT_FONT,
+  SafetyMapLayers,
+} from '../components/map/SafetyMapLayers';
 import { SafetyZoneDetailSheet } from '../components/map/SafetyZoneDetailSheet';
 import { MarkerDetailSheet } from '../components/nightMap/MarkerDetailSheet';
 import { getMapOverlayTheme } from '../components/nightMap/nightMapTheme';
@@ -884,6 +887,27 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
     [isCompletedTrip, activeUserPoint, userHeadingDeg, gpsAccuracyMeters],
   );
 
+  const handlePressSafetyMarker = useCallback(
+    (m: IntelligenceMarkerDto) => setSelectedMarker(m),
+    [],
+  );
+
+  const handlePressSafetyZone = useCallback(
+    (z: SafetyZoneFeatureDto) => setSelectedSafetyZone(z),
+    [],
+  );
+
+  const handlePressSafetyCluster = useCallback(
+    (lon: number, lat: number) => {
+      cameraRef.current?.easeTo({
+        center: [lon, lat],
+        zoom: 15.5,
+        duration: 300,
+      });
+    },
+    [],
+  );
+
   const endpointsCollection = useMemo<GeoJSON.FeatureCollection>(() => {
     const features: GeoJSON.Feature[] = [];
     if (startMarker) {
@@ -894,17 +918,26 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
       });
     }
     if (endMarker) {
+      const cleanTitle =
+        trip?.title && !trip.title.startsWith('Night Trip ')
+          ? trip.title.replace(/^Safe Route to\s+/i, '').slice(0, 28)
+          : null;
+      const destLabel = isCompletedTrip
+        ? cleanTitle
+          ? `${cleanTitle} (Completed)`
+          : 'Destination (Completed)'
+        : cleanTitle || 'Destination';
       features.push({
         type: 'Feature',
         properties: {
           kind: 'end',
-          label: isCompletedTrip ? 'Completed' : 'Destination',
+          label: destLabel,
         },
         geometry: { type: 'Point', coordinates: endMarker },
       });
     }
     return { type: 'FeatureCollection', features };
-  }, [startMarker, endMarker, isCompletedTrip]);
+  }, [startMarker, endMarker, isCompletedTrip, trip?.title]);
 
   const handleEndNavigation = async (): Promise<void> => {
     voiceGuidanceRef.current.reset();
@@ -1071,15 +1104,9 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
           markers={intelligence?.markers ?? []}
           safetyZones={intelligence?.layers.safetyZones ?? []}
           showHeatmaps={!isCompletedTrip}
-          onPressMarker={(m) => setSelectedMarker(m)}
-          onPressSafetyZone={(z) => setSelectedSafetyZone(z)}
-          onPressCluster={(lon, lat) =>
-            cameraRef.current?.easeTo({
-              center: [lon, lat],
-              zoom: 15.5,
-              duration: 300,
-            })
-          }
+          onPressMarker={handlePressSafetyMarker}
+          onPressSafetyZone={handlePressSafetyZone}
+          onPressCluster={handlePressSafetyCluster}
         />
 
         <GeoJSONSource id="safe-zones" data={safeZonesCollection}>
@@ -1164,37 +1191,73 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
           />
         </GeoJSONSource>
 
-        {/* Origin & Destination Markers */}
+        {/* Origin (start circle) & Dedicated Destination Pin + Label */}
         <GeoJSONSource id="trip-endpoints" data={endpointsCollection}>
           <Layer
-            id="endpoints-circle"
+            id="endpoints-origin-circle"
             type="circle"
+            filter={['==', ['get', 'kind'], 'start']}
             paint={{
               'circle-radius': 8.5,
-              'circle-color': [
-                'match',
-                ['get', 'kind'],
-                'end',
-                isCompletedTrip ? '#059669' : '#DC2626',
-                '#2563EB',
-              ],
+              'circle-color': '#2563EB',
               'circle-stroke-width': 3,
               'circle-stroke-color': '#FFFFFF',
             }}
           />
           <Layer
-            id="endpoints-label"
+            id="endpoints-origin-label"
             type="symbol"
+            filter={['==', ['get', 'kind'], 'start']}
             layout={{
               'text-field': ['get', 'label'],
+              'text-font': MAP_SYMBOL_TEXT_FONT,
               'text-size': 11,
               'text-offset': [0, -1.5],
               'text-anchor': 'bottom',
+              'text-optional': true,
+              'text-allow-overlap': false,
             }}
             paint={{
               'text-color': overlayTheme.textPrimary,
               'text-halo-color': overlayTheme.bgSurface,
               'text-halo-width': 1.8,
+            }}
+          />
+          <Layer
+            id="endpoints-dest-halo"
+            type="circle"
+            filter={['==', ['get', 'kind'], 'end']}
+            paint={{
+              'circle-radius': 8,
+              'circle-color': isCompletedTrip ? '#059669' : '#DC2626',
+              'circle-opacity': 0.28,
+              'circle-stroke-width': 2,
+              'circle-stroke-color': '#FFFFFF',
+            }}
+          />
+          <Layer
+            id="endpoints-dest-pin"
+            type="symbol"
+            filter={['==', ['get', 'kind'], 'end']}
+            layout={{
+              'icon-image': 'destination-pin',
+              'icon-size': 0.78,
+              'icon-anchor': 'bottom',
+              'icon-allow-overlap': true,
+              'icon-ignore-placement': true,
+              'text-field': ['get', 'label'],
+              'text-font': MAP_SYMBOL_TEXT_FONT,
+              'text-size': 11.5,
+              'text-offset': [0, 0.35],
+              'text-anchor': 'top',
+              'text-max-width': 12,
+              'text-optional': true,
+              'text-allow-overlap': false,
+            }}
+            paint={{
+              'text-color': overlayTheme.textPrimary,
+              'text-halo-color': overlayTheme.bgSurface,
+              'text-halo-width': 2,
             }}
           />
         </GeoJSONSource>
@@ -1830,22 +1893,26 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
       />
 
       {/* Selected Circular Safety Zone Sheet */}
-      <SafetyZoneDetailSheet
-        zone={selectedSafetyZone}
-        mapTheme={mapTheme}
-        onClose={() => setSelectedSafetyZone(null)}
-      />
+      {selectedSafetyZone ? (
+        <SafetyZoneDetailSheet
+          zone={selectedSafetyZone}
+          mapTheme={mapTheme}
+          onClose={() => setSelectedSafetyZone(null)}
+        />
+      ) : null}
 
       {/* Selected POI / Black Spot / Facility Detail Sheet */}
-      <MarkerDetailSheet
-        marker={selectedMarker}
-        distanceMeters={selectedMarkerDistance}
-        mapTheme={mapTheme}
-        onClose={() => setSelectedMarker(null)}
-        onNavigateSafeRoute={(lat, lon, label) =>
-          void handleRerouteToPoi(lat, lon, label)
-        }
-      />
+      {selectedMarker ? (
+        <MarkerDetailSheet
+          marker={selectedMarker}
+          distanceMeters={selectedMarkerDistance}
+          mapTheme={mapTheme}
+          onClose={() => setSelectedMarker(null)}
+          onNavigateSafeRoute={(lat, lon, label) =>
+            void handleRerouteToPoi(lat, lon, label)
+          }
+        />
+      ) : null}
 
       {/* In-Navigation Guardian Quick Access Modal */}
       <Modal

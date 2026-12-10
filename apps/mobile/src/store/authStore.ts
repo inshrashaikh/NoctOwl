@@ -99,7 +99,9 @@ export const useAuthStore = create<AuthState>((set) => ({
   refreshToken: null,
   userId: null,
   phone: null,
-  apiBaseUrl: process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:3000',
+  apiBaseUrl: (process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:3000')
+    .trim()
+    .replace(/\/+$/, ''),
   onboardingStatus: 'NOT_STARTED',
   activeRoleCode: null,
   roles: [],
@@ -244,12 +246,33 @@ export const useAuthStore = create<AuthState>((set) => ({
         onboardingStatusRaw === 'IN_PROGRESS'
           ? onboardingStatusRaw
           : 'NOT_STARTED';
+      const envApiBaseUrl = (process.env.EXPO_PUBLIC_API_URL || '')
+        .trim()
+        .replace(/\/+$/, '');
+      const envIsLan =
+        Boolean(envApiBaseUrl) &&
+        !envApiBaseUrl.includes('127.0.0.1') &&
+        !envApiBaseUrl.includes('localhost');
+      const normalizedSaved = savedApiBaseUrl
+        ? savedApiBaseUrl.trim().replace(/\/+$/, '')
+        : null;
+      const savedIsLoopback =
+        normalizedSaved === 'http://127.0.0.1:3000' ||
+        normalizedSaved === 'http://localhost:3000';
+      const resolvedApiBaseUrl =
+        envIsLan && (!normalizedSaved || savedIsLoopback)
+          ? envApiBaseUrl
+          : normalizedSaved;
+      if (envIsLan && savedIsLoopback && resolvedApiBaseUrl) {
+        await setAuthValue('apiBaseUrl', resolvedApiBaseUrl);
+      }
+
       set((prev) => ({
         accessToken,
         refreshToken,
         userId,
         phone,
-        apiBaseUrl: savedApiBaseUrl || prev.apiBaseUrl,
+        apiBaseUrl: resolvedApiBaseUrl ?? prev.apiBaseUrl,
         onboardingStatus,
         activeRoleCode: savedActiveRoleCode ?? prev.activeRoleCode,
         roles: savedRolesJson ? parseStringArray(savedRolesJson) : prev.roles,

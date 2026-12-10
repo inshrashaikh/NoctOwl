@@ -1,14 +1,35 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { useAuthStore } from '../store/authStore';
 
-export const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:3000';
+export const API_BASE_URL = (
+  process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:3000'
+).replace(/\/+$/, '');
+
+export const SOCKET_BASE_URL = (
+  process.env.EXPO_PUBLIC_SOCKET_URL || API_BASE_URL
+).replace(/\/+$/, '');
 
 export const USB_LOCAL_API_URL = 'http://127.0.0.1:3000';
 
 export function getApiBaseUrl(): string {
   const storeUrl = useAuthStore.getState().apiBaseUrl;
   return (storeUrl || API_BASE_URL).replace(/\/+$/, '');
+}
+
+/**
+ * Keeps Socket.IO /tracking URL synchronized with runtime LAN server switches
+ * while honoring EXPO_PUBLIC_SOCKET_URL when matching the default API endpoint.
+ */
+export function getSocketBaseUrl(): string {
+  const activeApiUrl = getApiBaseUrl();
+  if (activeApiUrl === API_BASE_URL) {
+    return SOCKET_BASE_URL;
+  }
+  return activeApiUrl;
+}
+
+export function describeConnectivityError(targetUrl: string): string {
+  return `Cannot reach ${targetUrl}. Ensure your phone and laptop are on the same Wi-Fi network with Docker API running, or open Server URL to update your laptop IPv4 (e.g. http://192.168.x.x:3000).`;
 }
 
 let inFlightProbe: Promise<string | null> | null = null;
@@ -24,10 +45,7 @@ export async function probeAndSwitchReachableApiUrl(): Promise<string | null> {
 
   const currentUrl = getApiBaseUrl();
   const candidates = Array.from(
-    new Set([
-      API_BASE_URL.replace(/\/+$/, ''),
-      USB_LOCAL_API_URL,
-    ]),
+    new Set([API_BASE_URL, SOCKET_BASE_URL, USB_LOCAL_API_URL]),
   ).filter((candidate) => candidate && candidate !== currentUrl);
 
   if (candidates.length === 0) {

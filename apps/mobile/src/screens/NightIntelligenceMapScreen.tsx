@@ -56,7 +56,10 @@ import {
   ThemeToggleIcon,
 } from '../components/icons/NavIcons';
 import { MapLayerControlSheet } from '../components/map/MapLayerControlSheet';
-import { SafetyMapLayers } from '../components/map/SafetyMapLayers';
+import {
+  MAP_SYMBOL_TEXT_FONT,
+  SafetyMapLayers,
+} from '../components/map/SafetyMapLayers';
 import { SafetyZoneDetailSheet } from '../components/map/SafetyZoneDetailSheet';
 import { CommunityReportModal } from '../components/nightMap/CommunityReportModal';
 import { MarkerDetailSheet } from '../components/nightMap/MarkerDetailSheet';
@@ -103,6 +106,25 @@ export function NightIntelligenceMapScreen({
   const mapRef = useRef<MapRef>(null);
   const cameraRef = useRef<CameraRef>(null);
   const fetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef<boolean>(true);
+  const fetchSeqRef = useRef<number>(0);
+  const lastFetchedRef = useRef<{
+    lat: number;
+    lon: number;
+    filterKey: string;
+  } | null>(null);
+  const zoomLevelRef = useRef<number>(13);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      fetchSeqRef.current += 1;
+      if (fetchTimerRef.current) {
+        clearTimeout(fetchTimerRef.current);
+      }
+    };
+  }, []);
 
   const mapTheme = useMapSettingsStore((s) => s.mapTheme);
   const toggleMapTheme = useMapSettingsStore((s) => s.toggleMapTheme);
@@ -227,6 +249,7 @@ export function NightIntelligenceMapScreen({
   const refreshUserLocation = useCallback(async (recenter: boolean) => {
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
+      if (!mountedRef.current) return;
       if (perm.status !== 'granted') {
         setUserLocation(null);
         if (recenter) {
@@ -240,6 +263,7 @@ export function NightIntelligenceMapScreen({
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
+      if (!mountedRef.current) return;
       const coords = {
         lat: pos.coords.latitude,
         lon: pos.coords.longitude,
@@ -274,14 +298,37 @@ export function NightIntelligenceMapScreen({
     async (
       center: { lat: number; lon: number },
       activeFilters: NightMapFilters,
+      force = false,
     ) => {
       if (!isValidCustomDateRange(activeFilters)) {
         return;
       }
+      const filterKey = JSON.stringify({
+        t: activeFilters.timePreset,
+        f: activeFilters.customFrom,
+        o: activeFilters.customTo,
+        d: activeFilters.timeOfDay,
+        a: activeFilters.activityLevels,
+        on: activeFilters.openNowOnly,
+        ic: activeFilters.incidentCategories,
+        fc: activeFilters.infrastructureCategories,
+        w: activeFilters.workforceContexts,
+      });
+      const prev = lastFetchedRef.current;
+      if (
+        !force &&
+        prev &&
+        prev.filterKey === filterKey &&
+        haversineMeters(prev, center) < 750
+      ) {
+        return;
+      }
+
+      const seq = ++fetchSeqRef.current;
       const cacheKey = `night:${center.lat.toFixed(2)}:${center.lon.toFixed(2)}:${activeFilters.timePreset}:${activeFilters.openNowOnly ? 'open' : 'all'}`;
       try {
         setLoadingLayers(true);
-        const radiusMeters = zoomLevel < 12 ? 7500 : 4000;
+        const radiusMeters = zoomLevelRef.current < 12 ? 7500 : 4000;
         const data = await fetchNightIntelligenceLayers(
           { lat: center.lat, lon: center.lon, radiusMeters },
           {
@@ -299,6 +346,8 @@ export function NightIntelligenceMapScreen({
             ],
           },
         );
+        if (!mountedRef.current || fetchSeqRef.current !== seq) return;
+        lastFetchedRef.current = { lat: center.lat, lon: center.lon, filterKey };
         setIntelligence(data);
         setUsingCachedSnapshot(false);
         setCachedIsStale(false);
@@ -307,21 +356,24 @@ export function NightIntelligenceMapScreen({
           () => undefined,
         );
       } catch {
+        if (!mountedRef.current || fetchSeqRef.current !== seq) return;
         const cached =
           await getCachedNightIntelligenceLocally<NightIntelligenceResponseDto>(
             cacheKey,
           ).catch(() => null);
-        if (cached) {
+        if (cached && mountedRef.current && fetchSeqRef.current === seq) {
           setIntelligence(cached.data);
           setUsingCachedSnapshot(true);
           setCachedIsStale(cached.isStale);
           setCachedAt(cached.updatedAt);
         }
       } finally {
-        setLoadingLayers(false);
+        if (mountedRef.current && fetchSeqRef.current === seq) {
+          setLoadingLayers(false);
+        }
       }
     },
-    [zoomLevel],
+    [],
   );
 
   useEffect(() => {
@@ -330,7 +382,7 @@ export function NightIntelligenceMapScreen({
     }
     fetchTimerRef.current = setTimeout(() => {
       void loadIntelligence(viewportCenter, filters);
-    }, 450);
+    }, 350);
 
     return () => {
       if (fetchTimerRef.current) clearTimeout(fetchTimerRef.current);
@@ -346,6 +398,7 @@ export function NightIntelligenceMapScreen({
         trimmed,
         userLocation ?? viewportCenter,
       );
+      if (!mountedRef.current) return;
       setSearchResults(hits);
       if (hits.length === 0) {
         Alert.alert(
@@ -354,12 +407,15 @@ export function NightIntelligenceMapScreen({
         );
       }
     } catch {
+      if (!mountedRef.current) return;
       Alert.alert(
         'Search Unavailable',
         'Could not search places right now. Check connection or enter coordinates directly.',
       );
     } finally {
-      setSearching(false);
+      if (mountedRef.current) {
+        setSearching(false);
+      }
     }
   };
 
@@ -390,14 +446,18 @@ export function NightIntelligenceMapScreen({
         openNowOnly,
         categories,
       });
+      if (!mountedRef.current) return;
       setSafeHavensData(res);
     } catch {
+      if (!mountedRef.current) return;
       Alert.alert(
         'Safe Havens Unavailable',
         'Could not fetch nearby Safe Havens while offline or unreachable.',
       );
     } finally {
-      setLoadingHavens(false);
+      if (mountedRef.current) {
+        setLoadingHavens(false);
+      }
     }
   };
 
@@ -428,13 +488,17 @@ export function NightIntelligenceMapScreen({
           radiusMeters: 4500,
         }).catch(() => null),
       ]);
+      if (!mountedRef.current) return;
       setInsightsData(data);
       setCollectiveMemoryData(collective);
     } catch {
+      if (!mountedRef.current) return;
       setInsightsData(null);
       setCollectiveMemoryData(null);
     } finally {
-      setLoadingInsights(false);
+      if (mountedRef.current) {
+        setLoadingInsights(false);
+      }
     }
   };
 
@@ -454,16 +518,20 @@ export function NightIntelligenceMapScreen({
         endLat,
         endLon,
       });
+      if (!mountedRef.current) return;
       setSelectedMarker(null);
       setShowSafeHavens(false);
       navigation.navigate('TripDetail', { tripId: trip.id });
     } catch {
+      if (!mountedRef.current) return;
       Alert.alert(
         'Route Creation Failed',
         'Could not start a protected trip right now. Use External Maps for offline directions.',
       );
     } finally {
-      setCreatingRoute(false);
+      if (mountedRef.current) {
+        setCreatingRoute(false);
+      }
     }
   };
 
@@ -548,6 +616,28 @@ export function NightIntelligenceMapScreen({
     }),
     [userLocation],
   );
+  const handlePressMarker = useCallback((found: IntelligenceMarkerDto) => {
+    setSelectedSafetyZone(null);
+    setSelectedMarker(found);
+    setTappedPoint({ lat: found.lat, lon: found.lon, label: found.name });
+  }, []);
+
+  const handlePressSafetyZone = useCallback((zone: SafetyZoneFeatureDto) => {
+    setSelectedMarker(null);
+    setSelectedSafetyZone(zone);
+  }, []);
+
+  const handlePressCluster = useCallback((lon: number, lat: number) => {
+    const nextZoom = Math.min(16, zoomLevelRef.current + 2);
+    zoomLevelRef.current = nextZoom;
+    setZoomLevel(nextZoom);
+    cameraRef.current?.easeTo({
+      center: [lon, lat],
+      zoom: nextZoom,
+      duration: 300,
+    });
+  }, []);
+
   const tappedPointGeoJson = useMemo<GeoJSON.FeatureCollection>(
     () => ({
       type: 'FeatureCollection',
@@ -555,7 +645,9 @@ export function NightIntelligenceMapScreen({
         ? [
             {
               type: 'Feature',
-              properties: {},
+              properties: {
+                label: tappedPoint.label ?? 'Selected Destination',
+              },
               geometry: {
                 type: 'Point',
                 coordinates: [tappedPoint.lon, tappedPoint.lat],
@@ -615,21 +707,48 @@ export function NightIntelligenceMapScreen({
         ref={mapRef}
         style={styles.map}
         mapStyle={activeMapStyle}
-        preferredFramesPerSecond={60}
         compass
         compassPosition={{ top: 146, left: 12 }}
         onDidFailLoadingMap={() =>
           setStyleFallbackTier((t) => (t < 2 ? ((t + 1) as 0 | 1 | 2) : 2))
         }
         onRegionDidChange={(e) => {
-          const [lon, lat] = e.nativeEvent.center;
-          setZoomLevel(e.nativeEvent.zoom);
-          setViewportCenter({ lat, lon });
+          try {
+            const center = e?.nativeEvent?.center;
+            const z = e?.nativeEvent?.zoom;
+            if (typeof z === 'number' && Number.isFinite(z)) {
+              zoomLevelRef.current = z;
+              if (Math.abs(z - zoomLevel) >= 0.7) {
+                setZoomLevel(z);
+              }
+            }
+            if (Array.isArray(center) && center.length >= 2) {
+              const lon = Number(center[0]);
+              const lat = Number(center[1]);
+              if (
+                Number.isFinite(lat) &&
+                Number.isFinite(lon) &&
+                haversineMeters(viewportCenter, { lat, lon }) >= 400
+              ) {
+                setViewportCenter({ lat, lon });
+              }
+            }
+          } catch {
+            // Ignore malformed region event during screen transitions
+          }
         }}
         onPress={(e) => {
-          const [lon, lat] = e.nativeEvent.lngLat;
-          setTappedPoint({ lat, lon });
-          setSearchResults([]);
+          try {
+            const coords = e?.nativeEvent?.lngLat;
+            if (!Array.isArray(coords) || coords.length < 2) return;
+            const lon = Number(coords[0]);
+            const lat = Number(coords[1]);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+            setTappedPoint({ lat, lon });
+            setSearchResults([]);
+          } catch {
+            // Ignore transient map tap errors
+          }
         }}
       >
         <Camera
@@ -646,34 +765,45 @@ export function NightIntelligenceMapScreen({
           markers={intelligence?.markers ?? []}
           safetyZones={intelligence?.layers.safetyZones ?? []}
           showHeatmaps
-          onPressMarker={(found) => {
-            setSelectedSafetyZone(null);
-            setSelectedMarker(found);
-            setTappedPoint({ lat: found.lat, lon: found.lon, label: found.name });
-          }}
-          onPressSafetyZone={(zone) => {
-            setSelectedMarker(null);
-            setSelectedSafetyZone(zone);
-          }}
-          onPressCluster={(lon, lat) => {
-            cameraRef.current?.easeTo({
-              center: [lon, lat],
-              zoom: Math.min(16, zoomLevel + 2),
-              duration: 300,
-            });
-          }}
+          onPressMarker={handlePressMarker}
+          onPressSafetyZone={handlePressSafetyZone}
+          onPressCluster={handlePressCluster}
         />
 
-        {/* Tapped coordinate pin */}
+        {/* Selected / Searched Destination Pin */}
         <GeoJSONSource id="tapped-point" data={tappedPointGeoJson}>
           <Layer
-            id="tapped-point-circle"
+            id="tapped-point-halo"
             type="circle"
             paint={{
-              'circle-color': theme.accentPrimary,
-              'circle-radius': 9,
-              'circle-stroke-width': 3,
+              'circle-color': '#DC2626',
+              'circle-radius': 8,
+              'circle-opacity': 0.85,
+              'circle-stroke-width': 2.5,
               'circle-stroke-color': '#FFFFFF',
+            }}
+          />
+          <Layer
+            id="tapped-point-pin"
+            type="symbol"
+            layout={{
+              'icon-image': 'destination-pin',
+              'icon-size': 0.78,
+              'icon-anchor': 'bottom',
+              'icon-allow-overlap': true,
+              'icon-ignore-placement': true,
+              'text-field': ['get', 'label'],
+              'text-font': MAP_SYMBOL_TEXT_FONT,
+              'text-size': 11.5,
+              'text-offset': [0, 0.35],
+              'text-anchor': 'top',
+              'text-max-width': 12,
+              'text-optional': true,
+            }}
+            paint={{
+              'text-color': theme.textPrimary,
+              'text-halo-color': theme.bgSurface,
+              'text-halo-width': 1.8,
             }}
           />
         </GeoJSONSource>
@@ -1084,13 +1214,13 @@ export function NightIntelligenceMapScreen({
               <View style={styles.legendChip}>
                 <View style={[styles.legendSwatch, { backgroundColor: '#059669' }]} />
                 <Text style={[styles.legendLabel, { color: theme.textSecondary }]}>
-                  Positive Support
+                  Safe Support
                 </Text>
               </View>
               <View style={styles.legendChip}>
                 <View style={[styles.legendSwatch, { backgroundColor: '#64748B' }]} />
                 <Text style={[styles.legendLabel, { color: theme.textSecondary }]}>
-                  Unknown Data
+                  Unknown
                 </Text>
               </View>
               {resolveNightLayersFromPreferences(layerPreferences)
@@ -1134,11 +1264,13 @@ export function NightIntelligenceMapScreen({
         onClose={() => setShowLayers(false)}
       />
 
-      <SafetyZoneDetailSheet
-        zone={selectedSafetyZone}
-        mapTheme={mapTheme}
-        onClose={() => setSelectedSafetyZone(null)}
-      />
+      {selectedSafetyZone ? (
+        <SafetyZoneDetailSheet
+          zone={selectedSafetyZone}
+          mapTheme={mapTheme}
+          onClose={() => setSelectedSafetyZone(null)}
+        />
+      ) : null}
 
       <NightFilterSheet
         visible={showFilters}
@@ -1179,7 +1311,7 @@ export function NightIntelligenceMapScreen({
         visible={showReportModal}
         coords={reportCoords}
         isOnline={isOnline}
-        onSubmitted={() => void loadIntelligence(viewportCenter, filters)}
+        onSubmitted={() => void loadIntelligence(viewportCenter, filters, true)}
         onClose={() => setShowReportModal(false)}
       />
 
