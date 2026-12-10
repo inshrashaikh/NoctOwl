@@ -11,6 +11,51 @@ export function getApiBaseUrl(): string {
   return (storeUrl || API_BASE_URL).replace(/\/+$/, '');
 }
 
+let inFlightProbe: Promise<string | null> | null = null;
+
+/**
+ * Probes alternative configured endpoints (built-in LAN URL and USB adb-reverse localhost)
+ * when the current server URL fails at the network layer, persisting the first reachable URL.
+ */
+export async function probeAndSwitchReachableApiUrl(): Promise<string | null> {
+  if (inFlightProbe) {
+    return inFlightProbe;
+  }
+
+  const currentUrl = getApiBaseUrl();
+  const candidates = Array.from(
+    new Set([
+      API_BASE_URL.replace(/\/+$/, ''),
+      USB_LOCAL_API_URL,
+    ]),
+  ).filter((candidate) => candidate && candidate !== currentUrl);
+
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  inFlightProbe = (async () => {
+    for (const candidate of candidates) {
+      try {
+        const probe = await axios.get(`${candidate}/health`, {
+          timeout: 2000,
+        });
+        if (probe.status === 200) {
+          await useAuthStore.getState().setApiBaseUrl(candidate);
+          return candidate;
+        }
+      } catch {
+        // Candidate unreachable; continue to next candidate
+      }
+    }
+    return null;
+  })().finally(() => {
+    inFlightProbe = null;
+  });
+
+  return inFlightProbe;
+}
+
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 10000,
@@ -83,21 +128,13 @@ apiClient.interceptors.response.use(
     if (
       !error.response &&
       error.config &&
-      !(error.config as { _usbRetried?: boolean })._usbRetried &&
-      getApiBaseUrl() !== USB_LOCAL_API_URL
+      !(error.config as { _failoverRetried?: boolean })._failoverRetried
     ) {
-      try {
-        const probe = await axios.get(`${USB_LOCAL_API_URL}/health`, {
-          timeout: 2000,
-        });
-        if (probe.status === 200) {
-          await useAuthStore.getState().setApiBaseUrl(USB_LOCAL_API_URL);
-          (error.config as { _usbRetried?: boolean })._usbRetried = true;
-          error.config.baseURL = USB_LOCAL_API_URL;
-          return apiClient.request(error.config);
-        }
-      } catch {
-        // USB reverse tunnel not reachable; fall through to original error
+      const nextUrl = await probeAndSwitchReachableApiUrl();
+      if (nextUrl) {
+        (error.config as { _failoverRetried?: boolean })._failoverRetried = true;
+        error.config.baseURL = nextUrl;
+        return apiClient.request(error.config);
       }
     }
 

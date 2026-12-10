@@ -2,6 +2,7 @@ import NetInfo from '@react-native-community/netinfo';
 import {
   API_BASE_URL,
   getApiBaseUrl,
+  probeAndSwitchReachableApiUrl,
   refreshAuthSession,
 } from '../api/client';
 import {
@@ -104,10 +105,13 @@ async function performFlush(
 
   const fetchImpl = deps.fetchFn ?? fetch;
 
-  const baseUrl =
+  const resolveBaseUrl = (): string =>
     typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : API_BASE_URL;
-  const postBatch = (bearerToken: string): Promise<Response> =>
-    fetchImpl(`${baseUrl}/sync/batch`, {
+  const postBatch = (
+    bearerToken: string,
+    urlOverride?: string,
+  ): Promise<Response> =>
+    fetchImpl(`${urlOverride ?? resolveBaseUrl()}/sync/batch`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -117,7 +121,19 @@ async function performFlush(
     });
 
   try {
-    let response = await postBatch(token);
+    let response: Response;
+    try {
+      response = await postBatch(token);
+    } catch (networkErr: unknown) {
+      const switchedUrl =
+        !deps.fetchFn && typeof probeAndSwitchReachableApiUrl === 'function'
+          ? await probeAndSwitchReachableApiUrl()
+          : null;
+      if (!switchedUrl) {
+        throw networkErr;
+      }
+      response = await postBatch(token, switchedUrl);
+    }
 
     if (response.status === 401 && !deps.getToken) {
       const refreshed = await refreshAuthSession();

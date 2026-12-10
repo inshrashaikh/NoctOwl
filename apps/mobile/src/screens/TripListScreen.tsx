@@ -1,4 +1,5 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import axios, { AxiosError } from 'axios';
 import * as Location from 'expo-location';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -8,14 +9,20 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
-import { AxiosError } from 'axios';
 import { logoutApi } from '../api/auth';
-import { getApiBaseUrl } from '../api/client';
+import {
+  API_BASE_URL,
+  getApiBaseUrl,
+  probeAndSwitchReachableApiUrl,
+  USB_LOCAL_API_URL,
+} from '../api/client';
 import { createTrip, listTrips } from '../api/trips';
 import { RoleGeometricMark } from '../components/roles/RoleSharedComponents';
 import { StatusBadge } from '../components/StatusBadge';
+import { socketClient } from '../realtime/socketClient';
 import { useAuthStore } from '../store/authStore';
 import { TripSummary, useTripStore } from '../store/tripStore';
 import {
@@ -35,7 +42,20 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
   const roles = useAuthStore((state) => state.roles);
   const permissions = useAuthStore((state) => state.permissions);
   const activeRoleCode = useAuthStore((state) => state.activeRoleCode);
+  const apiBaseUrl = useAuthStore((state) => state.apiBaseUrl);
+  const setApiBaseUrl = useAuthStore((state) => state.setApiBaseUrl);
+  const accessToken = useAuthStore((state) => state.accessToken);
   const [refreshing, setRefreshing] = useState(false);
+  const [offlineNotice, setOfflineNotice] = useState<string | null>(null);
+  const [showServerPanel, setShowServerPanel] = useState(false);
+  const [serverInput, setServerInput] = useState(apiBaseUrl);
+  const [serverCheckStatus, setServerCheckStatus] = useState<string | null>(
+    null,
+  );
+
+  useEffect(() => {
+    setServerInput(apiBaseUrl);
+  }, [apiBaseUrl]);
 
   const availableRoleModules = useMemo(
     () => resolveAvailableRoleModules(roles, permissions),
@@ -52,8 +72,11 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
     try {
       const data = await listTrips();
       setTrips(data);
+      setOfflineNotice(null);
     } catch {
-      Alert.alert('Offline', 'Could not refresh trips from server.');
+      setOfflineNotice(
+        `Cannot reach ${getApiBaseUrl()}. Tap Server to test or switch connection.`,
+      );
     } finally {
       setRefreshing(false);
     }
@@ -61,7 +84,55 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
 
   useEffect(() => {
     void loadTrips();
-  }, [loadTrips]);
+    const unsub = navigation.addListener('focus', () => {
+      void loadTrips();
+    });
+    return unsub;
+  }, [loadTrips, navigation]);
+
+  const handleSaveAndTestServer = async (candidate?: string): Promise<void> => {
+    const target = (candidate ?? serverInput).trim().replace(/\/+$/, '');
+    if (!target.startsWith('http://') && !target.startsWith('https://')) {
+      Alert.alert('Invalid URL', 'Server URL must start with http:// or https://');
+      return;
+    }
+    setServerCheckStatus('Checking...');
+    try {
+      const res = await axios.get(`${target}/health`, { timeout: 3000 });
+      if (res.status === 200) {
+        await setApiBaseUrl(target);
+        setServerInput(target);
+        setServerCheckStatus('Connected');
+        setOfflineNotice(null);
+        if (accessToken) {
+          socketClient.disconnect();
+          socketClient.connect(accessToken);
+        }
+        void loadTrips();
+      } else {
+        setServerCheckStatus(`HTTP ${res.status}`);
+      }
+    } catch {
+      setServerCheckStatus(`Unreachable: ${target}`);
+    }
+  };
+
+  const handleAutoDetectServer = async (): Promise<void> => {
+    setServerCheckStatus('Auto-detecting...');
+    const switched = await probeAndSwitchReachableApiUrl();
+    if (switched) {
+      setServerInput(switched);
+      setServerCheckStatus(`Connected: ${switched}`);
+      setOfflineNotice(null);
+      if (accessToken) {
+        socketClient.disconnect();
+        socketClient.connect(accessToken);
+      }
+      void loadTrips();
+      return;
+    }
+    await handleSaveAndTestServer(getApiBaseUrl());
+  };
 
   const handleCreateTrip = async (): Promise<void> => {
     try {
@@ -166,12 +237,73 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
           <Text style={styles.secondaryButtonText}>Profile</Text>
         </Pressable>
         <Pressable
+          style={styles.secondaryButton}
+          onPress={() => setShowServerPanel((v) => !v)}
+        >
+          <Text style={styles.secondaryButtonText}>Server</Text>
+        </Pressable>
+        <Pressable
           style={styles.logoutButton}
           onPress={() => void handleLogout()}
         >
           <Text style={styles.logoutText}>Sign Out</Text>
         </Pressable>
       </View>
+
+      {offlineNotice && (
+        <Pressable
+          style={styles.offlineBanner}
+          onPress={() => setShowServerPanel(true)}
+        >
+          <Text style={styles.offlineBannerText}>{offlineNotice}</Text>
+        </Pressable>
+      )}
+
+      {showServerPanel && (
+        <View style={styles.serverPanel}>
+          <Text style={styles.serverTitle}>API Server: {apiBaseUrl}</Text>
+          <TextInput
+            style={styles.serverInput}
+            value={serverInput}
+            onChangeText={setServerInput}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="http://192.168.137.10:3000"
+            placeholderTextColor="#64748B"
+          />
+          <View style={styles.serverActions}>
+            <Pressable
+              style={styles.serverChip}
+              onPress={() => void handleSaveAndTestServer(USB_LOCAL_API_URL)}
+            >
+              <Text style={styles.serverChipText}>USB (127.0.0.1)</Text>
+            </Pressable>
+            {API_BASE_URL !== USB_LOCAL_API_URL && (
+              <Pressable
+                style={styles.serverChip}
+                onPress={() => void handleSaveAndTestServer(API_BASE_URL)}
+              >
+                <Text style={styles.serverChipText}>LAN Default</Text>
+              </Pressable>
+            )}
+            <Pressable
+              style={styles.serverChip}
+              onPress={() => void handleAutoDetectServer()}
+            >
+              <Text style={styles.serverChipText}>Auto-Switch</Text>
+            </Pressable>
+            <Pressable
+              style={styles.serverSaveBtn}
+              onPress={() => void handleSaveAndTestServer()}
+            >
+              <Text style={styles.serverSaveBtnText}>Test & Save</Text>
+            </Pressable>
+          </View>
+          {serverCheckStatus && (
+            <Text style={styles.serverStatusText}>{serverCheckStatus}</Text>
+          )}
+        </View>
+      )}
 
       {activeRoleModule ? (
         <View style={styles.roleHubCard}>
@@ -404,5 +536,75 @@ const styles = StyleSheet.create({
     color: NOCTOWL_THEME.textSecondary,
     fontSize: 12,
     fontWeight: '700',
+  },
+  offlineBanner: {
+    backgroundColor: '#7F1D1D',
+    borderColor: '#EF4444',
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 12,
+  },
+  offlineBannerText: {
+    color: '#FEE2E2',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  serverPanel: {
+    backgroundColor: '#1E293B',
+    borderColor: '#334155',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 12,
+    gap: 8,
+  },
+  serverTitle: {
+    color: '#CBD5E1',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  serverInput: {
+    backgroundColor: '#0F172A',
+    borderColor: '#334155',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    color: '#F8FAFC',
+    fontSize: 13,
+  },
+  serverActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  serverChip: {
+    backgroundColor: '#0F172A',
+    borderColor: '#475569',
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  serverChipText: {
+    color: '#CBD5E1',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  serverSaveBtn: {
+    backgroundColor: '#38BDF8',
+    borderRadius: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  serverSaveBtnText: {
+    color: '#0F172A',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  serverStatusText: {
+    color: '#94A3B8',
+    fontSize: 12,
   },
 });

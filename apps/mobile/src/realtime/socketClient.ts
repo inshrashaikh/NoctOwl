@@ -2,6 +2,7 @@ import { io, Socket } from 'socket.io-client';
 import {
   API_BASE_URL,
   getApiBaseUrl,
+  probeAndSwitchReachableApiUrl,
   refreshAuthSession,
 } from '../api/client';
 import { useAuthStore } from '../store/authStore';
@@ -58,6 +59,8 @@ export function isAccessTokenExpired(
 class TrackingSocketClient {
   private socket: Socket | null = null;
   private refreshingAuth = false;
+  private lastNetworkProbeAt = 0;
+  private connectedUrl: string | null = null;
 
   connect(token: string): void {
     if (this.socket?.connected) {
@@ -82,6 +85,7 @@ class TrackingSocketClient {
 
     const baseUrl =
       typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : API_BASE_URL;
+    this.connectedUrl = baseUrl;
     this.socket = io(`${baseUrl}/tracking`, {
       auth: (cb) => {
         const latestToken = useAuthStore.getState().accessToken ?? token;
@@ -123,8 +127,38 @@ class TrackingSocketClient {
         /unauthorized|expired|jwt|forbidden/i.test(err.message);
       if (isAuthFailure) {
         void this.recoverExpiredAuth();
+      } else {
+        void this.recoverNetworkEndpoint();
       }
     });
+  }
+
+  private async recoverNetworkEndpoint(): Promise<void> {
+    if (typeof probeAndSwitchReachableApiUrl !== 'function') {
+      return;
+    }
+    const currentStoreUrl =
+      typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : API_BASE_URL;
+    const token = useAuthStore.getState().accessToken;
+    if (!token) {
+      return;
+    }
+    if (this.connectedUrl && currentStoreUrl !== this.connectedUrl) {
+      this.disconnect();
+      this.connect(token);
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastNetworkProbeAt < 10_000) {
+      return;
+    }
+    this.lastNetworkProbeAt = now;
+    const nextUrl = await probeAndSwitchReachableApiUrl();
+    const latestToken = useAuthStore.getState().accessToken;
+    if (nextUrl && latestToken && nextUrl !== this.connectedUrl) {
+      this.disconnect();
+      this.connect(latestToken);
+    }
   }
 
   private async recoverExpiredAuth(): Promise<void> {
@@ -177,6 +211,7 @@ class TrackingSocketClient {
 
   disconnect(): void {
     this.refreshingAuth = false;
+    this.connectedUrl = null;
     this.socket?.disconnect();
     this.socket = null;
   }
