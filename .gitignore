@@ -98,3 +98,9 @@ apps/mobile/eas-build-*.json
 data/raw/
 data/processed/
 data/logs/
+
+# TLS certificates for Nginx reverse proxy
+infrastructure/nginx/certs/
+*.pem
+*.crt
+*.key
