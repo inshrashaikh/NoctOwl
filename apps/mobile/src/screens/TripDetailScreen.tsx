@@ -233,13 +233,18 @@ export function TripDetailScreen({
   const [shareOnStart, setShareOnStart] = useState<boolean>(true);
 
   useEffect(() => {
-    void getLocationSharingStatus()
-      .then((s) => {
-        setAcceptedGuardianCount(s.acceptedGuardianCount);
-        setShareOnStart(s.autoShareTrips || s.acceptedGuardianCount > 0);
-      })
-      .catch(() => undefined);
-  }, []);
+    const syncSharingState = () => {
+      void getLocationSharingStatus()
+        .then((s) => {
+          setAcceptedGuardianCount(s.acceptedGuardianCount);
+          setShareOnStart(s.autoShareTrips);
+        })
+        .catch(() => undefined);
+    };
+    syncSharingState();
+    const unsub = navigation.addListener('focus', syncSharingState);
+    return unsub;
+  }, [navigation]);
 
   // Intelligence overlay & sheets
   const [intelligence, setIntelligence] =

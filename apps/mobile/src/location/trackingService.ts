@@ -8,7 +8,13 @@ import { ingestLocation } from '../api/tracking';
 import { socketClient } from '../realtime/socketClient';
 import { recordHarshEvent } from '../api/trips';
 import { RouteDeviationTracker } from '../bot/routeDeviation';
-import { enqueue, saveLocalTripLocation } from '../db/queue';
+import {
+  enqueue,
+  getAuthValue,
+  pruneLocalTripLocations,
+  saveLocalTripLocation,
+  setAuthValue,
+} from '../db/queue';
 import { accidentDetectorService } from '../sensors/accidentDetector';
 import { HarshEventDetector } from '../sensors/harsh-event-detector';
 import { useBotStore } from '../store/botStore';
@@ -32,6 +38,9 @@ export interface LocationSample {
 }
 
 let activeTrackedTripId: string | null = null;
+const ACTIVE_TRACKED_TRIP_KEY = 'active_tracked_trip_id';
+let lastSampleHandledAtMs = 0;
+let lastSampleTripId: string | null = null;
 
 interface BackgroundTaskBody {
   locations?: Location.LocationObject[];
@@ -46,8 +55,11 @@ if (typeof TaskManager.defineTask === 'function') {
         return;
       }
 
-      const tripId =
-        activeTrackedTripId || useTripStore.getState().activeTrip?.id;
+      let tripId =
+        activeTrackedTripId || useTripStore.getState().activeTrip?.id || null;
+      if (!tripId && typeof getAuthValue === 'function') {
+        tripId = await getAuthValue(ACTIVE_TRACKED_TRIP_KEY).catch(() => null);
+      }
       if (!tripId || !data?.locations?.length) {
         return;
       }
@@ -158,6 +170,9 @@ export async function startTripTracking(tripId: string): Promise<void> {
   }
 
   activeTrackedTripId = tripId;
+  if (typeof setAuthValue === 'function') {
+    await setAuthValue(ACTIVE_TRACKED_TRIP_KEY, tripId).catch(() => undefined);
+  }
   useTripStore.getState().setIsTracking(true);
 
   void useEmergencyStore
@@ -252,6 +267,11 @@ export async function ensureTrackingAlive(tripId: string): Promise<boolean> {
 
 export async function stopTripTracking(): Promise<void> {
   activeTrackedTripId = null;
+  lastSampleTripId = null;
+  lastSampleHandledAtMs = 0;
+  if (typeof setAuthValue === 'function') {
+    await setAuthValue(ACTIVE_TRACKED_TRIP_KEY, '').catch(() => undefined);
+  }
   deviationTracker.reset();
   useTripStore.getState().setIsTracking(false);
   harshEventDetector.stop();
@@ -266,6 +286,10 @@ export async function stopTripTracking(): Promise<void> {
     }
   } catch (error: unknown) {
     console.warn('Failed to stop background location updates:', error);
+  }
+
+  if (typeof pruneLocalTripLocations === 'function') {
+    await pruneLocalTripLocations(7).catch(() => undefined);
   }
 
   await flush();

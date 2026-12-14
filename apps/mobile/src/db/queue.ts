@@ -176,6 +176,17 @@ export async function saveLocalTripLocation(
   return id;
 }
 
+export async function pruneLocalTripLocations(
+  retentionDays = 7,
+  dbOverride?: SQLiteDatabase,
+): Promise<void> {
+  const db = dbOverride ?? (await getDatabase());
+  const cutoff = new Date(
+    Date.now() - retentionDays * 24 * 60 * 60 * 1000,
+  ).toISOString();
+  await db.runAsync(`DELETE FROM trip_locations WHERE timestamp < ?`, [cutoff]);
+}
+
 export async function setAuthValue(
   key: string,
   value: string,

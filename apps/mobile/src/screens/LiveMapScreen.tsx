@@ -387,7 +387,10 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
       }
 
       const now = Date.now();
-      if (now - lastWatchSampleRef.current >= 4500) {
+      if (
+        !useTripStore.getState().isTracking &&
+        now - lastWatchSampleRef.current >= 4500
+      ) {
         lastWatchSampleRef.current = now;
         void handleLocationSample(tripId, {
           lat: currentFix.lat,

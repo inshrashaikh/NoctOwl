@@ -62,6 +62,28 @@ class TrackingSocketClient {
   private refreshingAuth = false;
   private lastNetworkProbeAt = 0;
   private connectedUrl: string | null = null;
+  private readonly customListeners = new Map<
+    string,
+    Set<(...args: unknown[]) => void>
+  >();
+
+  private subscribeCustomEvent<T>(
+    event: string,
+    callback: (data: T) => void,
+  ): () => void {
+    const fn = callback as (...args: unknown[]) => void;
+    let set = this.customListeners.get(event);
+    if (!set) {
+      set = new Set();
+      this.customListeners.set(event, set);
+    }
+    set.add(fn);
+    this.socket?.on(event, fn);
+    return () => {
+      set?.delete(fn);
+      this.socket?.off?.(event, fn);
+    };
+  }
 
   connect(token: string): void {
     const baseUrl =
@@ -76,7 +98,7 @@ class TrackingSocketClient {
     }
 
     if (this.socket) {
-      this.socket.removeAllListeners();
+      this.socket.removeAllListeners?.();
       this.socket.disconnect();
       this.socket = null;
       this.connectedUrl = null;
@@ -144,6 +166,13 @@ class TrackingSocketClient {
         void this.recoverNetworkEndpoint();
       }
     });
+
+    // Re-attach UI listeners registered prior to reconnect / endpoint switch
+    for (const [event, callbacks] of this.customListeners.entries()) {
+      for (const cb of callbacks) {
+        this.socket.on(event, cb);
+      }
+    }
   }
 
   private async recoverNetworkEndpoint(): Promise<void> {
@@ -221,11 +250,7 @@ class TrackingSocketClient {
       lon?: number;
     }) => void,
   ): () => void {
-    if (!this.socket) return () => {};
-    this.socket.on('trip:deviation', callback);
-    return () => {
-      this.socket?.off('trip:deviation', callback);
-    };
+    return this.subscribeCustomEvent('trip:deviation', callback);
   }
 
   onPairingRequested(
@@ -236,11 +261,7 @@ class TrackingSocketClient {
       claimedAt?: string | null;
     }) => void,
   ): () => void {
-    if (!this.socket) return () => {};
-    this.socket.on('pairing:requested', callback);
-    return () => {
-      this.socket?.off('pairing:requested', callback);
-    };
+    return this.subscribeCustomEvent('pairing:requested', callback);
   }
 
   onPairingResponded(
@@ -250,19 +271,11 @@ class TrackingSocketClient {
       status?: string;
     }) => void,
   ): () => void {
-    if (!this.socket) return () => {};
-    this.socket.on('pairing:responded', callback);
-    return () => {
-      this.socket?.off('pairing:responded', callback);
-    };
+    return this.subscribeCustomEvent('pairing:responded', callback);
   }
 
   onInactivityCheck(callback: (data: { message: string }) => void): () => void {
-    if (!this.socket) return () => {};
-    this.socket.on('trip:inactivity_check', callback);
-    return () => {
-      this.socket?.off('trip:inactivity_check', callback);
-    };
+    return this.subscribeCustomEvent('trip:inactivity_check', callback);
   }
 
   disconnect(): void {

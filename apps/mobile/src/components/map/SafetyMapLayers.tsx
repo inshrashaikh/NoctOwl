@@ -6,6 +6,7 @@ import {
 import React, { memo, useMemo } from 'react';
 import {
   AggregatedGridCellDto,
+  heatmapCellsToGeoJson,
   IntelligenceMarkerDto,
   LightingSegmentDto,
   markersToGeoJson,
@@ -53,6 +54,8 @@ function SafetyMapLayersInner({
   preferences,
   markers,
   safetyZones = [],
+  activityCells = [],
+  incidentCells = [],
   showHeatmaps = true,
   onPressMarker,
   onPressSafetyZone,
@@ -109,12 +112,63 @@ function SafetyMapLayersInner({
     [visibleMarkers],
   );
 
+  const activityCellsGeoJson = useMemo(
+    () =>
+      heatmapCellsToGeoJson(
+        showHeatmaps && preferences.activityHeatmap ? activityCells : [],
+      ),
+    [activityCells, preferences.activityHeatmap, showHeatmaps],
+  );
+
+  const incidentCellsGeoJson = useMemo(
+    () =>
+      heatmapCellsToGeoJson(
+        showHeatmaps && (preferences.highRiskZones || preferences.blackSpots)
+          ? incidentCells
+          : [],
+      ),
+    [incidentCells, preferences.blackSpots, preferences.highRiskZones, showHeatmaps],
+  );
+
   const labelTextColor = isNight ? '#F8FAFC' : '#0F172A';
   const labelHaloColor = isNight ? '#040814' : '#FFFFFF';
 
   return (
     <>
       <Images images={MAP_ICON_ASSETS} />
+
+      {/* Subtle area heatmap density cells (when toggled on) */}
+      <GeoJSONSource id="safety-activity-cells" data={activityCellsGeoJson}>
+        <Layer
+          id="safety-activity-cells-fill"
+          type="fill"
+          minzoom={11.5}
+          paint={{
+            'fill-color': '#10B981',
+            'fill-opacity': [
+              'min',
+              isNight ? 0.22 : 0.14,
+              ['*', ['coalesce', ['get', 'intensity'], 0.2], 0.22],
+            ],
+          }}
+        />
+      </GeoJSONSource>
+
+      <GeoJSONSource id="safety-incident-cells" data={incidentCellsGeoJson}>
+        <Layer
+          id="safety-incident-cells-fill"
+          type="fill"
+          minzoom={11.5}
+          paint={{
+            'fill-color': '#EF4444',
+            'fill-opacity': [
+              'min',
+              isNight ? 0.24 : 0.15,
+              ['*', ['coalesce', ['get', 'intensity'], 0.2], 0.24],
+            ],
+          }}
+        />
+      </GeoJSONSource>
 
       {/* Circular Geographic Safety, Risk & Unknown-Data Zones (compact, non-clustered, zoom-scaled) */}
       <GeoJSONSource

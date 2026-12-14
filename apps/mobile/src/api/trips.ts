@@ -338,7 +338,31 @@ export async function recordHarshEvent(
 
 export async function geocodeAddress(query: string): Promise<GeocodeResult[]> {
   try {
-    const encoded = encodeURIComponent(query);
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+
+    // Prefer NoctOwl backend cached search (/maps/intelligence/search) first to reduce client Nominatim load
+    try {
+      const backendRes = await apiClient.get<
+        Array<{ name: string; subtitle?: string | null; lat: number; lon: number }>
+      >('/maps/intelligence/search', {
+        params: { q: trimmed },
+        timeout: 6000,
+      });
+      if (Array.isArray(backendRes.data) && backendRes.data.length > 0) {
+        return backendRes.data.map((item) => ({
+          display_name: item.subtitle
+            ? `${item.name}, ${item.subtitle}`
+            : item.name,
+          lat: String(item.lat),
+          lon: String(item.lon),
+        }));
+      }
+    } catch {
+      // Fall back to direct Nominatim only if backend search is unavailable
+    }
+
+    const encoded = encodeURIComponent(trimmed);
     const url = `https://nominatim.openstreetmap.org/search?q=${encoded}&format=json&limit=5`;
     const res = await fetch(url, {
       headers: {

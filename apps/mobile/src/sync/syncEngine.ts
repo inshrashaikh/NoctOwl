@@ -110,15 +110,24 @@ async function performFlush(
   const postBatch = (
     bearerToken: string,
     urlOverride?: string,
-  ): Promise<Response> =>
-    fetchImpl(`${urlOverride ?? resolveBaseUrl()}/sync/batch`, {
+  ): Promise<Response> => {
+    const controller =
+      typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller
+      ? setTimeout(() => controller.abort(), 15_000)
+      : null;
+    return fetchImpl(`${urlOverride ?? resolveBaseUrl()}/sync/batch`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${bearerToken}`,
       },
       body: JSON.stringify({ actions }),
+      ...(controller ? { signal: controller.signal } : {}),
+    }).finally(() => {
+      if (timeoutId) clearTimeout(timeoutId);
     });
+  };
 
   try {
     let response: Response;
@@ -145,6 +154,13 @@ async function performFlush(
 
     if (!response.ok) {
       console.warn(`Sync batch HTTP error: ${response.status}`);
+      await recordSyncRetries(
+        pending.map((item) => ({
+          id: item.id,
+          reason: `HTTP ${response.status}`,
+        })),
+        MAX_SYNC_ITEM_RETRIES,
+      );
       return {
         flushed: 0,
         skipped: 0,

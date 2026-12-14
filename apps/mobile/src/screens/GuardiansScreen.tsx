@@ -215,7 +215,14 @@ export function GuardiansScreen({}: Props): React.JSX.Element {
             live location sharing, and configure escalation delays.
           </Text>
 
-          <GuardianConnectPanel onChanged={setGuardians} />
+          <GuardianConnectPanel
+            onChanged={(nextList) => {
+              setGuardians(nextList);
+              void getLocationSharingStatus()
+                .then((sharing) => setSharingStatus(sharing))
+                .catch(() => undefined);
+            }}
+          />
 
           {/* Live Location Sharing Session Control */}
           <View style={styles.card}>

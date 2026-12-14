@@ -39,14 +39,27 @@ let inFlightProbe: Promise<string | null> | null = null;
  * when the current server URL fails at the network layer, persisting the first reachable URL.
  */
 export async function probeAndSwitchReachableApiUrl(): Promise<string | null> {
+  const currentUrl = getApiBaseUrl();
+  // Never downgrade a public HTTPS API connection to http://127.0.0.1 loopback in production
+  if (
+    currentUrl.startsWith('https://') &&
+    process.env.NOCTOWL_PROD_HTTPS === 'true'
+  ) {
+    return null;
+  }
+
   if (inFlightProbe) {
     return inFlightProbe;
   }
 
-  const currentUrl = getApiBaseUrl();
   const candidates = Array.from(
     new Set([API_BASE_URL, SOCKET_BASE_URL, USB_LOCAL_API_URL]),
-  ).filter((candidate) => candidate && candidate !== currentUrl);
+  ).filter(
+    (candidate) =>
+      candidate &&
+      candidate !== currentUrl &&
+      !(currentUrl.startsWith('https://') && candidate === USB_LOCAL_API_URL),
+  );
 
   if (candidates.length === 0) {
     return null;
@@ -103,9 +116,13 @@ export async function refreshAuthSession(): Promise<string | null> {
       const refreshRes = await axios.post<{
         accessToken: string;
         refreshToken: string;
-      }>(`${getApiBaseUrl()}/auth/refresh`, {
-        refreshToken: state.refreshToken,
-      });
+      }>(
+        `${getApiBaseUrl()}/auth/refresh`,
+        {
+          refreshToken: state.refreshToken,
+        },
+        { timeout: 10000 },
+      );
 
       await useAuthStore.getState().setAuth({
         accessToken: refreshRes.data.accessToken,
@@ -156,7 +173,13 @@ apiClient.interceptors.response.use(
       }
     }
 
-    if (status === 401 && error.config && !error.config.url?.includes('/auth/')) {
+    if (
+      status === 401 &&
+      error.config &&
+      !error.config.url?.includes('/auth/') &&
+      !(error.config as { _authRetried?: boolean })._authRetried
+    ) {
+      (error.config as { _authRetried?: boolean })._authRetried = true;
       const nextToken = await refreshAuthSession();
       if (nextToken) {
         error.config.headers.Authorization = `Bearer ${nextToken}`;

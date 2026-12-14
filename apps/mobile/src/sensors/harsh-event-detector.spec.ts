@@ -86,6 +86,17 @@ describe('HarshEventDetector', () => {
     expect(onEvent).toHaveBeenCalledTimes(1);
   });
 
+  it('does not false-trigger on static 1g portrait gravity at rest', () => {
+    const onEvent = jest.fn();
+    detector.start(onEvent);
+
+    for (let i = 0; i < 15; i += 1) {
+      accelCallback({ x: 0.02, y: 0.99, z: 0.14 });
+    }
+
+    expect(onEvent).not.toHaveBeenCalled();
+  });
+
   it('removes subscriptions when stopped', () => {
     detector.start(jest.fn());
     detector.stop();

@@ -250,9 +250,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
       });
 
       if (complete) {
-        if (linkedCount > 0) {
-          await updateAutoSharePreference(autoShareTrips).catch(() => undefined);
-        }
+        await updateAutoSharePreference(autoShareTrips).catch(() => undefined);
         Alert.alert('Profile Ready', 'Your safety profile has been saved.');
         navigation.replace('TripList');
       }

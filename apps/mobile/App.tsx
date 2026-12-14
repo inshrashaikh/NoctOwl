@@ -103,8 +103,15 @@ export default function App(): React.JSX.Element {
   return (
     <SafeAreaProvider>
       <NavigationContainer>
-        <StatusBar style={mapTheme === 'night' ? 'light' : 'dark'} />
+        <StatusBar style="dark" />
         <Stack.Navigator
+          initialRouteName={
+            accessToken
+              ? onboardingStatus !== 'COMPLETED'
+                ? 'Onboarding'
+                : 'TripList'
+              : 'Login'
+          }
           screenOptions={{
             headerStyle: { backgroundColor: LIGHT_UI_THEME.bgSurface },
             headerTintColor: LIGHT_UI_THEME.textPrimary,
@@ -113,31 +120,34 @@ export default function App(): React.JSX.Element {
           }}
         >
           {accessToken ? (
-            onboardingStatus !== 'COMPLETED' ? (
-              <>
-                <Stack.Screen
-                  name="Onboarding"
-                  component={OnboardingScreen}
-                  options={{ title: 'Safety Profile Setup' }}
-                />
-                <Stack.Screen
-                  name="TripList"
-                  component={TripListScreen}
-                  options={{ title: 'NoctOwl', headerShown: false }}
-                />
-              </>
-            ) : (
-              <>
-                <Stack.Screen
-                  name="TripList"
-                  component={TripListScreen}
-                  options={{ title: 'NoctOwl', headerShown: false }}
-                />
-              <Stack.Screen
-                name="Onboarding"
-                component={OnboardingScreen}
-                options={{ title: 'Safety Profile Setup' }}
-              />
+            <>
+              {onboardingStatus !== 'COMPLETED' ? (
+                <>
+                  <Stack.Screen
+                    name="Onboarding"
+                    component={OnboardingScreen}
+                    options={{ title: 'Safety Profile Setup' }}
+                  />
+                  <Stack.Screen
+                    name="TripList"
+                    component={TripListScreen}
+                    options={{ title: 'NoctOwl', headerShown: false }}
+                  />
+                </>
+              ) : (
+                <>
+                  <Stack.Screen
+                    name="TripList"
+                    component={TripListScreen}
+                    options={{ title: 'NoctOwl', headerShown: false }}
+                  />
+                  <Stack.Screen
+                    name="Onboarding"
+                    component={OnboardingScreen}
+                    options={{ title: 'Safety Profile Setup' }}
+                  />
+                </>
+              )}
               <Stack.Screen
                 name="Guardians"
                 component={GuardiansScreen}
@@ -179,14 +189,13 @@ export default function App(): React.JSX.Element {
                 options={{ title: 'Driver Safety Mode' }}
               />
             </>
-          )
-        ) : (
-          <Stack.Screen
-            name="Login"
-            component={LoginScreen}
-            options={{ headerShown: false }}
-          />
-        )}
+          ) : (
+            <Stack.Screen
+              name="Login"
+              component={LoginScreen}
+              options={{ headerShown: false }}
+            />
+          )}
         </Stack.Navigator>
       </NavigationContainer>
       <EmergencyConfirmationOverlay />

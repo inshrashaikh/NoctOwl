@@ -19,7 +19,11 @@
       }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "NOCTOWL_PROD_HTTPS": "true",
+        "NOCTOWL_LAN_CLEARTEXT": "0"
+      }
     }
   },
   "submit": {
