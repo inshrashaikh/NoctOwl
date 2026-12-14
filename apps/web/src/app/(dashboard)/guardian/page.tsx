@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import jsQR from "jsqr";
 import {
   AlertTriangle,
   Camera,
@@ -98,22 +99,26 @@ export default function GuardianPortalPage() {
   const [scannerError, setScannerError] = React.useState<string | null>(null);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
 
-  React.useEffect(() => {
+  const effectiveSelectedOwnerId = React.useMemo(() => {
     if (!members || members.length === 0) {
-      setSelectedOwnerId(null);
-      return;
+      return null;
     }
-    if (!selectedOwnerId || !members.some((m) => m.ownerUserId === selectedOwnerId)) {
-      const priorityMember =
-        members.find((m) => m.activeEmergency || m.sharingActive) ?? members[0];
-      setSelectedOwnerId(priorityMember.ownerUserId);
+    if (
+      selectedOwnerId &&
+      members.some((m) => m.ownerUserId === selectedOwnerId)
+    ) {
+      return selectedOwnerId;
     }
+    const priorityMember =
+      members.find((m) => m.activeEmergency || m.sharingActive) ?? members[0];
+    return priorityMember.ownerUserId;
   }, [members, selectedOwnerId]);
 
   const selectedMember = React.useMemo(
     () =>
-      (members ?? []).find((m) => m.ownerUserId === selectedOwnerId) ?? null,
-    [members, selectedOwnerId],
+      (members ?? []).find((m) => m.ownerUserId === effectiveSelectedOwnerId) ??
+      null,
+    [members, effectiveSelectedOwnerId],
   );
 
   const activeEmergencies = React.useMemo(
@@ -124,7 +129,7 @@ export default function GuardianPortalPage() {
     [emergencies],
   );
 
-  // Camera QR Scanner effect
+  // Camera QR Scanner effect (native BarcodeDetector with cross-browser jsQR canvas fallback)
   React.useEffect(() => {
     if (!scannerOpen) return;
     let cancelled = false;
@@ -141,9 +146,9 @@ export default function GuardianPortalPage() {
         }
       ).BarcodeDetector;
 
-      if (!BarcodeDetectorCtor || !navigator.mediaDevices?.getUserMedia) {
+      if (!navigator.mediaDevices?.getUserMedia) {
         setScannerError(
-          "Camera QR scanning is unavailable in this browser. Type or paste the 8-character pairing code from your family member's phone.",
+          "Camera access is unavailable in this browser context. Enter the 8-character pairing code manually.",
         );
         return;
       }
@@ -160,21 +165,40 @@ export default function GuardianPortalPage() {
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
         }
-        const detector = new BarcodeDetectorCtor({ formats: ["qr_code"] });
+        const detector = BarcodeDetectorCtor
+          ? new BarcodeDetectorCtor({ formats: ["qr_code"] })
+          : null;
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
         intervalId = setInterval(() => {
           const video = videoRef.current;
           if (!video || video.readyState < 2) return;
-          void detector
-            .detect(video)
-            .then((codes) => {
-              const raw = codes[0]?.rawValue;
-              if (raw && !cancelled) {
-                setPairingCodeInput(raw);
-                setScannerOpen(false);
-              }
-            })
-            .catch(() => undefined);
-        }, 500);
+          if (detector) {
+            void detector
+              .detect(video)
+              .then((codes) => {
+                const raw = codes[0]?.rawValue;
+                if (raw && !cancelled) {
+                  setPairingCodeInput(raw);
+                  setScannerOpen(false);
+                }
+              })
+              .catch(() => undefined);
+            return;
+          }
+          if (ctx && video.videoWidth > 0 && video.videoHeight > 0) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const decoded = jsQR(imgData.data, imgData.width, imgData.height);
+            if (decoded?.data && !cancelled) {
+              setPairingCodeInput(decoded.data);
+              setScannerOpen(false);
+            }
+          }
+        }, 450);
       } catch {
         setScannerError(
           "Could not access camera. Allow camera permission or enter the pairing code manually.",
@@ -439,7 +463,7 @@ export default function GuardianPortalPage() {
                       onClick={() => ackEmergency.mutate(alert.id)}
                     >
                       <CheckCircle2 className="mr-1.5 h-4 w-4" />
-                      Acknowledge Alert
+                      {ackEmergency.isPending ? "Acknowledging..." : "Acknowledge Alert"}
                     </Button>
                   ) : (
                     <Badge variant="secondary" className="bg-white text-emerald-700">
@@ -448,6 +472,13 @@ export default function GuardianPortalPage() {
                     </Badge>
                   )}
                 </div>
+                {ackEmergency.isError && (
+                  <p className="w-full text-xs font-medium text-red-700">
+                    {ackEmergency.error instanceof Error
+                      ? ackEmergency.error.message
+                      : "Could not acknowledge emergency alert."}
+                  </p>
+                )}
               </CardContent>
             </Card>
           ))}
@@ -483,7 +514,7 @@ export default function GuardianPortalPage() {
                 </p>
               ) : (
                 members!.map((m) => {
-                  const selected = m.ownerUserId === selectedOwnerId;
+                  const selected = m.ownerUserId === effectiveSelectedOwnerId;
                   return (
                     <button
                       key={m.guardianContactId}

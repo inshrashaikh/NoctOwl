@@ -7,14 +7,19 @@ import { Crosshair, Loader2, MapPinOff } from "lucide-react";
 import type { LinkedGuardianMember } from "@/types/guardian";
 
 const DEFAULT_CENTER: [number, number] = [75.3433, 19.8762]; // Chhatrapati Sambhajinagar
-const VECTOR_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+const VECTOR_STYLE_URL =
+  process.env.NEXT_PUBLIC_MAP_STYLE_URL ||
+  "https://tiles.openfreemap.org/styles/liberty";
+const RASTER_TILE_URL =
+  process.env.NEXT_PUBLIC_MAP_TILE_URL ||
+  "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
 const OSM_FALLBACK_STYLE: MapLibreType.StyleSpecification = {
   version: 8,
   sources: {
     "osm-raster": {
       type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      tiles: [RASTER_TILE_URL],
       tileSize: 256,
       attribution: "&copy; OpenStreetMap contributors",
     },

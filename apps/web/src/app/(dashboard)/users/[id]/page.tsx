@@ -180,7 +180,9 @@ export default function UserDetailPage() {
                     <TableCell className="font-mono text-xs">
                       {contact.phone}
                     </TableCell>
-                    <TableCell>{contact.relationship || "—"}</TableCell>
+                    <TableCell>
+                      {contact.relation || contact.relationship || "—"}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -217,11 +219,17 @@ export default function UserDetailPage() {
                     </TableCell>
                     <TableCell>
                       {trip.originAddress ||
-                        `${trip.originLat.toFixed(4)}, ${trip.originLng.toFixed(4)}`}
+                        (typeof (trip.startLat ?? trip.originLat) === "number" &&
+                        typeof (trip.startLon ?? trip.originLng) === "number"
+                          ? `${(trip.startLat ?? trip.originLat)!.toFixed(4)}, ${(trip.startLon ?? trip.originLng)!.toFixed(4)}`
+                          : trip.title || "—")}
                     </TableCell>
                     <TableCell>
                       {trip.destAddress ||
-                        `${trip.destLat.toFixed(4)}, ${trip.destLng.toFixed(4)}`}
+                        (typeof (trip.endLat ?? trip.destLat) === "number" &&
+                        typeof (trip.endLon ?? trip.destLng) === "number"
+                          ? `${(trip.endLat ?? trip.destLat)!.toFixed(4)}, ${(trip.endLon ?? trip.destLng)!.toFixed(4)}`
+                          : "—")}
                     </TableCell>
                     <TableCell>{formatDateTime(trip.createdAt)}</TableCell>
                     <TableCell>

@@ -275,10 +275,19 @@ export const apiClient = {
     });
   },
 
-  triggerEmergency(tripId?: string): Promise<{ notificationId: string; status: string }> {
-    return requestProxy("/emergency/trigger", {
+  triggerEmergency(
+    tripId?: string,
+    coords?: { lat?: number; lon?: number },
+  ): Promise<{ id?: string; notificationId?: string; state?: string; status?: string }> {
+    return requestProxy("/safety/emergencies/report", {
       method: "POST",
-      body: JSON.stringify({ tripId }),
+      body: JSON.stringify({
+        source: "MANUAL_SOS",
+        immediate: true,
+        ...(tripId ? { tripId } : {}),
+        ...(typeof coords?.lat === "number" ? { lat: coords.lat } : {}),
+        ...(typeof coords?.lon === "number" ? { lon: coords.lon } : {}),
+      }),
     });
   },
 

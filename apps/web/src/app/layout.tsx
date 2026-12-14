@@ -3,8 +3,8 @@ import { Providers } from "@/components/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "NoctOwl Admin",
-  description: "Operations, safety oversight, and analytics dashboard for NoctOwl",
+  title: "NoctOwl — Night Safety & Guardian Portal",
+  description: "Guardian live safety monitoring, night navigation, and operations for NoctOwl",
 };
 
 export default function RootLayout({

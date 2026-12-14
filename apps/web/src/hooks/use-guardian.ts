@@ -90,11 +90,25 @@ export function useGuardianRealtime(members: LinkedGuardianMember[] | undefined)
     const connectSocket = async () => {
       try {
         setStatus("connecting");
-        const { token, socketUrl } = await apiClient.getWsToken();
-        if (!active || !token) return;
+        const initial = await apiClient.getWsToken();
+        if (!active || !initial.token) return;
 
-        const socket = io(`${socketUrl}/tracking`, {
-          auth: { token },
+        let lastTokenRefreshAt = Date.now();
+        const socket = io(`${initial.socketUrl}/tracking`, {
+          auth: async (cb) => {
+            try {
+              // Avoid redundant requests on initial connect; fetch fresh JWT on reconnects
+              if (Date.now() - lastTokenRefreshAt > 15_000) {
+                const next = await apiClient.getWsToken();
+                lastTokenRefreshAt = Date.now();
+                cb({ token: next.token });
+                return;
+              }
+            } catch {
+              // Fall back to last known token cleanly
+            }
+            cb({ token: initial.token });
+          },
           transports: ["websocket", "polling"],
           reconnection: true,
         });
@@ -110,6 +124,17 @@ export function useGuardianRealtime(members: LinkedGuardianMember[] | undefined)
 
         socket.on("disconnect", () => {
           if (active) setStatus("disconnected");
+        });
+
+        socket.on("connect_error", () => {
+          if (active) setStatus("reconnecting");
+        });
+
+        socket.on("auth:error", () => {
+          if (!active) return;
+          setStatus("reconnecting");
+          lastTokenRefreshAt = 0;
+          socket.disconnect().connect();
         });
 
         socket.io.on("reconnect_attempt", () => {
@@ -184,9 +209,10 @@ export function useGuardianRealtime(members: LinkedGuardianMember[] | undefined)
 
     void connectSocket();
 
+    const joinedTrips = joinedTripsRef.current;
     return () => {
       active = false;
-      joinedTripsRef.current.clear();
+      joinedTrips.clear();
       socketRef.current?.disconnect();
       socketRef.current = null;
     };

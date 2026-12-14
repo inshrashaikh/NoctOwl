@@ -38,6 +38,8 @@ export default function NavigatePage() {
   const [endLon, setEndLon] = React.useState("75.3665");
   const [title, setTitle] = React.useState("Night Journey");
   const [loading, setLoading] = React.useState(false);
+  const [sosPending, setSosPending] = React.useState(false);
+  const [sosNotice, setSosNotice] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [routeResult, setRouteResult] =
     React.useState<SafeRouteResponse | null>(null);
@@ -130,6 +132,28 @@ export default function NavigatePage() {
 
   const maneuvers = activeAlt?.legs.flatMap((l) => l.maneuvers ?? []) ?? [];
 
+  const handleTriggerSos = async () => {
+    if (sosPending) return;
+    setSosPending(true);
+    setSosNotice(null);
+    setError(null);
+    try {
+      const sLat = Number(startLat);
+      const sLon = Number(startLon);
+      await apiClient.triggerEmergency(
+        routeResult?.tripId,
+        Number.isFinite(sLat) && Number.isFinite(sLon)
+          ? { lat: sLat, lon: sLon }
+          : undefined,
+      );
+      setSosNotice("Emergency alert dispatched to linked guardians.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to dispatch SOS.");
+    } finally {
+      setSosPending(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -147,13 +171,20 @@ export default function NavigatePage() {
         <Button
           type="button"
           variant="destructive"
-          onClick={() => apiClient.triggerEmergency(routeResult?.tripId)}
+          disabled={sosPending}
+          onClick={() => void handleTriggerSos()}
           className="gap-2"
         >
           <ShieldAlert className="h-4 w-4" />
-          Trigger SOS
+          {sosPending ? "Sending SOS..." : "Trigger SOS"}
         </Button>
       </div>
+
+      {sosNotice && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
+          {sosNotice}
+        </div>
+      )}
 
       <Card>
         <CardHeader>
@@ -231,9 +262,9 @@ export default function NavigatePage() {
       {routeResult && (
         <>
           {!routeResult.coverage.supported && (
-            <Card className="border-amber-500/40 bg-amber-500/10">
-              <CardContent className="flex items-center gap-3 pt-6 text-sm text-amber-200">
-                <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400" />
+            <Card className="border-amber-300 bg-amber-50">
+              <CardContent className="flex items-center gap-3 pt-6 text-sm text-amber-900">
+                <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" />
                 <span>{routeResult.coverage.limitationNotice}</span>
               </CardContent>
             </Card>

@@ -62,8 +62,17 @@ export default function AdminLoginPage() {
         otp: otp.trim(),
         requestId,
       });
+      const params = new URLSearchParams(window.location.search);
+      const nextPath = params.get("next");
+      const safeNext =
+        nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
+          ? nextPath
+          : null;
+
       if (user.onboardingStatus !== "COMPLETED") {
         router.replace("/onboarding");
+      } else if (safeNext) {
+        router.replace(safeNext);
       } else if (user.role === "ADMIN") {
         router.replace("/dashboard");
       } else if (user.roles?.includes("GUARDIAN")) {

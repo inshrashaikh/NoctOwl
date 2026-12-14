@@ -116,14 +116,20 @@ export default function TripDetailPage() {
             <p className="text-xs text-muted-foreground">Origin</p>
             <p className="text-sm">
               {trip.originAddress ||
-                `${trip.originLat.toFixed(4)}, ${trip.originLng.toFixed(4)}`}
+                (typeof (trip.startLat ?? trip.originLat) === "number" &&
+                typeof (trip.startLon ?? trip.originLng) === "number"
+                  ? `${(trip.startLat ?? trip.originLat)!.toFixed(4)}, ${(trip.startLon ?? trip.originLng)!.toFixed(4)}`
+                  : trip.title || "—")}
             </p>
           </div>
           <div>
             <p className="text-xs text-muted-foreground">Destination</p>
             <p className="text-sm">
               {trip.destAddress ||
-                `${trip.destLat.toFixed(4)}, ${trip.destLng.toFixed(4)}`}
+                (typeof (trip.endLat ?? trip.destLat) === "number" &&
+                typeof (trip.endLon ?? trip.destLng) === "number"
+                  ? `${(trip.endLat ?? trip.destLat)!.toFixed(4)}, ${(trip.endLon ?? trip.destLng)!.toFixed(4)}`
+                  : "—")}
             </p>
           </div>
         </CardContent>
@@ -157,7 +163,14 @@ export default function TripDetailPage() {
                         {formatRiskScore(assessment.riskScore)}
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline">{assessment.riskLevel}</Badge>
+                        <Badge variant="outline">
+                          {assessment.riskLevel ||
+                            (assessment.riskScore >= 0.7
+                              ? "HIGH"
+                              : assessment.riskScore >= 0.4
+                                ? "MODERATE"
+                                : "LOW")}
+                        </Badge>
                       </TableCell>
                       <TableCell>
                         {formatDateTime(assessment.assessedAt)}
@@ -274,19 +287,24 @@ export default function TripDetailPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {trip.locations.slice(0, 15).map((loc) => (
-                    <TableRow key={loc.id}>
-                      <TableCell className="font-mono text-xs">
-                        {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}
-                      </TableCell>
-                      <TableCell>
-                        {typeof loc.speed === "number"
-                          ? `${loc.speed.toFixed(1)} m/s`
-                          : "—"}
-                      </TableCell>
-                      <TableCell>{formatDateTime(loc.timestamp)}</TableCell>
-                    </TableRow>
-                  ))}
+                  {trip.locations.slice(0, 15).map((loc) => {
+                    const lon = loc.lon ?? loc.lng;
+                    return (
+                      <TableRow key={loc.id}>
+                        <TableCell className="font-mono text-xs">
+                          {typeof loc.lat === "number" && typeof lon === "number"
+                            ? `${loc.lat.toFixed(5)}, ${lon.toFixed(5)}`
+                            : "—"}
+                        </TableCell>
+                        <TableCell>
+                          {typeof loc.speed === "number"
+                            ? `${loc.speed.toFixed(1)} m/s`
+                            : "—"}
+                        </TableCell>
+                        <TableCell>{formatDateTime(loc.timestamp)}</TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             )}

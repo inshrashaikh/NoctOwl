@@ -83,19 +83,30 @@ export default function TripsPage() {
     {
       id: "route",
       header: "Route",
-      cell: ({ row }) => (
-        <div className="max-w-xs truncate text-xs">
-          <span className="font-medium">
-            {row.original.originAddress ||
-              `${row.original.originLat.toFixed(3)}, ${row.original.originLng.toFixed(3)}`}
-          </span>
-          <span className="mx-1 text-muted-foreground">→</span>
-          <span>
-            {row.original.destAddress ||
-              `${row.original.destLat.toFixed(3)}, ${row.original.destLng.toFixed(3)}`}
-          </span>
-        </div>
-      ),
+      cell: ({ row }) => {
+        const sLat = row.original.startLat ?? row.original.originLat;
+        const sLon = row.original.startLon ?? row.original.originLng;
+        const eLat = row.original.endLat ?? row.original.destLat;
+        const eLon = row.original.endLon ?? row.original.destLng;
+        const startLabel =
+          row.original.originAddress ||
+          (typeof sLat === "number" && typeof sLon === "number"
+            ? `${sLat.toFixed(3)}, ${sLon.toFixed(3)}`
+            : row.original.title || "Origin unavailable");
+        const endLabel =
+          row.original.destAddress ||
+          (typeof eLat === "number" && typeof eLon === "number"
+            ? `${eLat.toFixed(3)}, ${eLon.toFixed(3)}`
+            : "Live share / open dest");
+
+        return (
+          <div className="max-w-xs truncate text-xs">
+            <span className="font-medium">{startLabel}</span>
+            <span className="mx-1 text-muted-foreground">→</span>
+            <span>{endLabel}</span>
+          </div>
+        );
+      },
     },
     {
       accessorKey: "status",

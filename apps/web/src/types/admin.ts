@@ -88,7 +88,8 @@ export interface EmergencyContactItem {
   id: string;
   name: string;
   phone: string;
-  relationship: string | null;
+  relation?: string | null;
+  relationship?: string | null;
   priority: number;
 }
 
@@ -101,13 +102,18 @@ export interface UserProfileItem {
 export interface AdminTripSummary {
   id: string;
   userId: string;
+  title?: string | null;
   status: TripStatus;
-  originAddress: string | null;
-  destAddress: string | null;
-  originLat: number;
-  originLng: number;
-  destLat: number;
-  destLng: number;
+  startLat?: number | null;
+  startLon?: number | null;
+  endLat?: number | null;
+  endLon?: number | null;
+  originAddress?: string | null;
+  destAddress?: string | null;
+  originLat?: number | null;
+  originLng?: number | null;
+  destLat?: number | null;
+  destLng?: number | null;
   startTime: string | null;
   endTime: string | null;
   createdAt: string;
@@ -131,7 +137,8 @@ export interface AdminTrip extends AdminTripSummary {
 export interface TripLocationItem {
   id: string;
   lat: number;
-  lng: number;
+  lon?: number | null;
+  lng?: number | null;
   speed: number | null;
   accuracy: number | null;
   timestamp: string;
@@ -140,7 +147,7 @@ export interface TripLocationItem {
 export interface RiskAssessmentItem {
   id: string;
   riskScore: number;
-  riskLevel: string;
+  riskLevel?: string | null;
   factors: Record<string, unknown> | null;
   assessedAt: string;
 }
