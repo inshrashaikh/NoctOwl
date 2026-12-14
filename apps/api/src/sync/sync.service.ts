@@ -13,6 +13,7 @@ import {
   IsLatitude,
   IsLongitude,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -83,6 +84,30 @@ class SyncTripStatusPayload {
 class SyncGeofencePayload {
   @IsUUID()
   tripId!: string;
+
+  @IsLatitude()
+  lat!: number;
+
+  @IsLongitude()
+  lon!: number;
+}
+
+class SyncEmergencyPayload {
+  @IsOptional()
+  @IsUUID()
+  tripId?: string;
+
+  @IsOptional()
+  @IsObject()
+  metadata?: Record<string, unknown>;
+}
+
+class SyncHarshEventPayload {
+  @IsUUID()
+  tripId!: string;
+
+  @IsEnum(HarshEventType)
+  type!: HarshEventType;
 
   @IsLatitude()
   lat!: number;
@@ -177,6 +202,9 @@ export class SyncService {
           SyncLocationPayload,
           action.payload,
         );
+        const isHistoricalOfflineFix =
+          Number.isFinite(Date.parse(action.occurredAt)) &&
+          Date.now() - Date.parse(action.occurredAt) > 5 * 60 * 1000;
         await this.trackingService.ingestLocation(
           payload.tripId,
           userId,
@@ -188,7 +216,11 @@ export class SyncService {
             heading: payload.heading,
             timestamp: action.occurredAt,
           },
-          { skipThrottle: true, allowStaleTimestamp: true },
+          {
+            skipThrottle: true,
+            allowStaleTimestamp: true,
+            skipLiveDeviation: isHistoricalOfflineFix,
+          },
         );
         return;
       }
@@ -220,10 +252,10 @@ export class SyncService {
 
       case SyncActionType.EMERGENCY: {
         if (this.notificationService) {
-          const payload = (action.payload || {}) as {
-            tripId?: string;
-            metadata?: Record<string, unknown>;
-          };
+          const payload = await this.validatePayload(
+            SyncEmergencyPayload,
+            action.payload,
+          );
           await this.notificationService.triggerEmergency(userId, {
             tripId: payload.tripId,
             clientId: action.clientId,
@@ -234,12 +266,10 @@ export class SyncService {
       }
 
       case SyncActionType.HARSH_EVENT: {
-        const payload = (action.payload || {}) as {
-          tripId: string;
-          type: HarshEventType;
-          lat: number;
-          lon: number;
-        };
+        const payload = await this.validatePayload(
+          SyncHarshEventPayload,
+          action.payload,
+        );
         await this.tripsService.recordHarshEvent(userId, payload.tripId, {
           type: payload.type,
           lat: payload.lat,

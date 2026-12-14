@@ -16,7 +16,21 @@ export class EmergencyConfirmationProcessor extends WorkerHost {
   }
 
   async process(job: Job<EmergencyConfirmationJobData>): Promise<void> {
+    if (job.name === 'prune-trip-locations') {
+      const days = job.data.retentionDays ?? 7;
+      const pruned =
+        await this.emergencyEventService.pruneExpiredTripLocations(days);
+      this.logger.log(
+        `Pruned ${pruned} expired TripLocation rows (older than ${days}d)`,
+      );
+      return;
+    }
+
     const { emergencyEventId } = job.data;
+    if (!emergencyEventId) {
+      this.logger.warn(`Skipping confirmation timeout job without ID (job=${job.id})`);
+      return;
+    }
     this.logger.log(
       `Processing confirmation timeout for emergencyEventId=${emergencyEventId} (job=${job.id})`,
     );

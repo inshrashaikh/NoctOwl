@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleInit,
   Optional,
 } from '@nestjs/common';
 import {
@@ -33,7 +34,8 @@ import {
 export const EMERGENCY_CONFIRMATION_QUEUE = 'emergency-confirmation-queue';
 
 export interface EmergencyConfirmationJobData {
-  emergencyEventId: string;
+  emergencyEventId?: string;
+  retentionDays?: number;
 }
 
 function maskPhone(phone?: string | null): string | null {
@@ -59,7 +61,7 @@ function mapSourceToEscalationTrigger(
 }
 
 @Injectable()
-export class EmergencyEventService {
+export class EmergencyEventService implements OnModuleInit {
   private readonly logger = new Logger(EmergencyEventService.name);
 
   constructor(
@@ -71,6 +73,31 @@ export class EmergencyEventService {
     @Optional() private readonly trackingGateway?: TrackingGateway,
     @Optional() private readonly redis?: RedisService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    if (
+      process.env.NODE_ENV === 'test' ||
+      typeof this.confirmationQueue?.upsertJobScheduler !== 'function'
+    ) {
+      return;
+    }
+    try {
+      await this.confirmationQueue.upsertJobScheduler(
+        'prune-trip-locations-daily',
+        { every: 24 * 60 * 60 * 1000 },
+        {
+          name: 'prune-trip-locations',
+          data: { retentionDays: 7 },
+          opts: {
+            removeOnComplete: true,
+            removeOnFail: { age: 3600 },
+          },
+        },
+      );
+    } catch (err) {
+      this.logger.warn(`Failed scheduling TripLocation retention job: ${err}`);
+    }
+  }
 
   async reportDetectedEvent(userId: string, dto: ReportEmergencyEventDto) {
     if (dto.tripId) {
@@ -190,7 +217,10 @@ export class EmergencyEventService {
         {
           jobId: `confirm-timeout-${created.id}`,
           delay: countdownSeconds * 1000,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 2000 },
           removeOnComplete: true,
+          removeOnFail: { age: 3600 },
         },
       );
     } catch (err) {
@@ -617,6 +647,13 @@ export class EmergencyEventService {
           lastAttemptAt: now,
         },
       });
+    }
+
+    // Clear any prior event cancellation key for this trip before dispatching a new escalation
+    if (event.tripId && this.redis && typeof this.redis.del === 'function') {
+      await this.redis
+        .del(`escalation:cancelled:${event.tripId}`)
+        .catch(() => undefined);
     }
 
     // 3. Multi-channel SMS/Call escalation ladder (if configured via Twilio)

@@ -5,6 +5,7 @@ import {
   DeliveryStatus,
   EscalationTarget,
   EscalationTrigger,
+  GuardianInviteStatus,
 } from '@prisma/client';
 import { Job } from 'bullmq';
 import twilio from 'twilio';
@@ -42,14 +43,19 @@ export class EscalationProcessor extends WorkerHost {
       where: { id: userId },
       include: {
         guardians: {
+          where: { status: GuardianInviteStatus.ACCEPTED },
           orderBy: { priority: 'asc' },
         },
       },
     });
 
-    if (!user || user.guardians.length === 0) {
+    const acceptedGuardians = (user?.guardians ?? []).filter(
+      (g) => !g.status || g.status === GuardianInviteStatus.ACCEPTED,
+    );
+
+    if (!user || acceptedGuardians.length === 0) {
       this.logger.warn(
-        `No guardians found for escalation userId=${userId} (job=${job.id})`,
+        `No accepted guardians found for escalation userId=${userId} (job=${job.id})`,
       );
       return;
     }
@@ -60,7 +66,7 @@ export class EscalationProcessor extends WorkerHost {
         this.logger.log(
           `Escalation cancelled for trip=${tripId}. Marking pending events as SKIPPED.`,
         );
-        for (const guardian of user.guardians) {
+        for (const guardian of acceptedGuardians) {
           const pendingEvent = await this.prisma.escalationEvent.findFirst({
             where: {
               userId,
@@ -84,9 +90,10 @@ export class EscalationProcessor extends WorkerHost {
     const accountSid = this.configService.get<string>('TWILIO_ACCOUNT_SID');
     const authToken = this.configService.get<string>('TWILIO_AUTH_TOKEN');
     const fromPhone =
-      this.configService.get<string>('TWILIO_PHONE_NUMBER') || '+15005550006';
+      this.configService.get<string>('TWILIO_FROM_NUMBER') ||
+      this.configService.get<string>('TWILIO_PHONE_NUMBER');
 
-    const twilioConfigured = !!(accountSid && authToken);
+    const twilioConfigured = !!(accountSid && authToken && fromPhone);
     let twilioClient: ReturnType<typeof twilio> | null = null;
     if (twilioConfigured) {
       try {
@@ -96,11 +103,11 @@ export class EscalationProcessor extends WorkerHost {
       }
     } else {
       this.logger.warn(
-        `Twilio not configured. Marking ${targetType} escalation as FAILED`,
+        `Twilio not configured (SID, Auth Token, or TWILIO_FROM_NUMBER missing). Marking ${targetType} escalation as FAILED`,
       );
     }
 
-    for (const guardian of user.guardians) {
+    for (const guardian of acceptedGuardians) {
       const pendingEvent = await this.prisma.escalationEvent.findFirst({
         where: {
           userId,
@@ -111,7 +118,7 @@ export class EscalationProcessor extends WorkerHost {
         },
       });
 
-      if (!twilioConfigured || !twilioClient) {
+      if (!twilioConfigured || !twilioClient || !fromPhone) {
         if (pendingEvent) {
           await this.prisma.escalationEvent.update({
             where: { id: pendingEvent.id },

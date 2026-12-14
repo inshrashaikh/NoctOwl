@@ -10,6 +10,7 @@ import {
   CommuterJourneyStatus,
   EscalationTrigger,
   FacilityCategory,
+  GuardianInviteStatus,
 } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { GuardianEscalationService } from '../escalation/guardian-escalation.service';
@@ -54,7 +55,7 @@ export class CommuterSafetyService {
         },
       }),
       this.prisma.guardianContact.findMany({
-        where: { userId },
+        where: { userId, status: GuardianInviteStatus.ACCEPTED },
         orderBy: { priority: 'asc' },
         select: { id: true, name: true, phone: true, relation: true, priority: true },
       }),

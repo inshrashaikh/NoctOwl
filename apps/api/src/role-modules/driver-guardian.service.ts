@@ -3,6 +3,7 @@ import {
   DriverFatigueAction,
   DriverShiftStatus,
   FacilityCategory,
+  GuardianInviteStatus,
   ReportCategory,
   ReportSeverity,
 } from '@prisma/client';
@@ -52,7 +53,7 @@ export class DriverGuardianService {
     });
 
     const guardians = await this.prisma.guardianContact.findMany({
-      where: { userId },
+      where: { userId, status: GuardianInviteStatus.ACCEPTED },
       orderBy: { priority: 'asc' },
       select: { id: true, name: true, phone: true, relation: true, priority: true },
     });

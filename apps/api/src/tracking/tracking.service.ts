@@ -27,6 +27,7 @@ export interface IngestLocationResult {
 export interface IngestLocationOptions {
   skipThrottle?: boolean;
   allowStaleTimestamp?: boolean;
+  skipLiveDeviation?: boolean;
 }
 
 @Injectable()
@@ -97,16 +98,18 @@ export class TrackingService {
       `Ingested location ${location.id} for trip=${tripId} user=${userId}`,
     );
 
-    try {
-      await this.deviationMonitorService.check(
-        tripId,
-        location.lat,
-        location.lon,
-        userId,
-        location.accuracy ?? undefined,
-      );
-    } catch (err) {
-      this.logger.warn(`Deviation monitor check failed: ${err}`);
+    if (!options?.skipLiveDeviation) {
+      try {
+        await this.deviationMonitorService.check(
+          tripId,
+          location.lat,
+          location.lon,
+          userId,
+          location.accuracy ?? undefined,
+        );
+      } catch (err) {
+        this.logger.warn(`Deviation monitor check failed: ${err}`);
+      }
     }
 
     return {

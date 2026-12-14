@@ -6,6 +6,7 @@ import {
 import {
   AppRoleCode,
   DriverSensitivityMode,
+  GuardianInviteStatus,
   VehicleCategory,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -22,7 +23,7 @@ export class DriverSafetyService {
     const [profile, guardians, consents] = await Promise.all([
       this.prisma.driverSafetyProfile.findUnique({ where: { userId } }),
       this.prisma.guardianContact.findMany({
-        where: { userId },
+        where: { userId, status: GuardianInviteStatus.ACCEPTED },
         orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
       }),
       this.prisma.userConsent.findMany({

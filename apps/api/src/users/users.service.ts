@@ -611,6 +611,14 @@ export class UsersService {
     if (!guardian || guardian.userId !== userId) {
       throw new ForbiddenException('Guardian contact not owned by you');
     }
+    if (
+      guardian.status === GuardianInviteStatus.DECLINED ||
+      guardian.status === GuardianInviteStatus.REVOKED
+    ) {
+      throw new ForbiddenException(
+        'Cannot share a trip with a declined or revoked guardian',
+      );
+    }
 
     const expiresAt = dto.expiresInMinutes
       ? new Date(Date.now() + dto.expiresInMinutes * 60_000)
@@ -767,7 +775,12 @@ export class UsersService {
 
   async createGuardian(userId: string, dto: CreateGuardianDto) {
     const existingCount = await this.prisma.guardianContact.count({
-      where: { userId },
+      where: {
+        userId,
+        status: {
+          in: [GuardianInviteStatus.PENDING, GuardianInviteStatus.ACCEPTED],
+        },
+      },
     });
 
     if (existingCount >= MAX_GUARDIANS) {
@@ -785,7 +798,11 @@ export class UsersService {
       },
     });
 
-    if (existingPhone) {
+    if (
+      existingPhone &&
+      existingPhone.status !== GuardianInviteStatus.DECLINED &&
+      existingPhone.status !== GuardianInviteStatus.REVOKED
+    ) {
       throw new BadRequestException(
         'Guardian with this phone number already exists',
       );
@@ -795,6 +812,20 @@ export class UsersService {
       where: { phone: dto.phone },
       select: { id: true },
     });
+
+    if (existingPhone) {
+      return this.prisma.guardianContact.update({
+        where: { id: existingPhone.id },
+        data: {
+          guardianUserId: matchedGuardianUser?.id ?? null,
+          name: dto.name,
+          relation: dto.relation,
+          priority: dto.priority ?? existingCount + 1,
+          status: GuardianInviteStatus.PENDING,
+          acceptedAt: null,
+        },
+      });
+    }
 
     return this.prisma.guardianContact.create({
       data: {

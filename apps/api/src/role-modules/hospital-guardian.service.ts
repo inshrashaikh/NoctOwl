@@ -12,6 +12,7 @@ import {
   ConfidentialIncidentStatus,
   DuressAlertStatus,
   EscortRequestType,
+  GuardianInviteStatus,
   HealthcareBuddySessionStatus,
   NotificationType,
   ReportSeverity,
@@ -110,7 +111,7 @@ export class HospitalGuardianService {
           },
         }),
         this.prisma.guardianContact.findMany({
-          where: { userId },
+          where: { userId, status: GuardianInviteStatus.ACCEPTED },
           orderBy: { priority: 'asc' },
           select: { id: true, name: true, phone: true, relation: true, priority: true },
         }),
@@ -275,6 +276,7 @@ export class HospitalGuardianService {
     alertId: string,
     dto: RespondDuressAlertDto,
     isAuthorizedResponder: boolean = false,
+    isAdmin: boolean = false,
   ) {
     const alert = await this.prisma.workplaceDuressAlert.findUnique({
       where: { id: alertId },
@@ -284,6 +286,19 @@ export class HospitalGuardianService {
     }
 
     const isOwner = alert.userId === userId;
+    if (!isOwner && !isAdmin && isAuthorizedResponder && alert.workplaceName) {
+      const responderWorkplace = await this.resolveWorkplaceName(userId);
+      const inNotifiedList =
+        Array.isArray(alert.notifiedResponderIds) &&
+        alert.notifiedResponderIds.includes(userId);
+      const sameWorkplace =
+        responderWorkplace.toLowerCase() === alert.workplaceName.toLowerCase();
+      if (!inNotifiedList && !sameWorkplace) {
+        throw new ForbiddenException(
+          'You are not authorized to respond to alerts outside your workplace.',
+        );
+      }
+    }
     if (dto.action === 'FALSE_ALARM' && !isOwner && !isAuthorizedResponder) {
       throw new ForbiddenException(
         'Only the originator or authorized safety responder may close a false alarm.',
@@ -387,12 +402,24 @@ export class HospitalGuardianService {
     requestId: string,
     dto: RespondBuddyRequestDto,
     isAuthorizedResponder: boolean = false,
+    isAdmin: boolean = false,
   ) {
     const req = await this.prisma.staffBuddyRequest.findUnique({
       where: { id: requestId },
     });
     if (!req) {
       throw new NotFoundException('Escort / buddy request not found');
+    }
+
+    const isParticipant =
+      req.requesterId === userId || req.accepterId === userId;
+    if (!isParticipant && !isAdmin && req.workplaceName) {
+      const responderWorkplace = await this.resolveWorkplaceName(userId);
+      if (responderWorkplace.toLowerCase() !== req.workplaceName.toLowerCase()) {
+        throw new ForbiddenException(
+          'You are not authorized to act on escort requests outside your workplace.',
+        );
+      }
     }
 
     const now = new Date();
@@ -434,8 +461,6 @@ export class HospitalGuardianService {
       });
     }
 
-    const isParticipant =
-      req.requesterId === userId || req.accepterId === userId;
     if (!isParticipant && !isAuthorizedResponder) {
       throw new ForbiddenException(
         'Only assigned participants may update this escort request.',

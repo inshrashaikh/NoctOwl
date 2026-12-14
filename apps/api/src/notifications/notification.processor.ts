@@ -1,6 +1,6 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger, Optional } from '@nestjs/common';
-import { DeliveryStatus, Prisma } from '@prisma/client';
+import { DeliveryStatus, GuardianInviteStatus, Prisma } from '@prisma/client';
 import { Job } from 'bullmq';
 import { MetricsService } from '../metrics/metrics.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -116,9 +116,53 @@ export class NotificationProcessor extends WorkerHost {
       orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
     });
 
-    const targetContacts = contacts.filter(
-      (c): c is typeof c & { fcmToken: string } => Boolean(c.fcmToken),
-    );
+    const tokenMap = new Map<string, { id: string; fcmToken: string }>();
+    for (const contact of contacts) {
+      if (contact.fcmToken && !tokenMap.has(contact.fcmToken)) {
+        tokenMap.set(contact.fcmToken, {
+          id: contact.id,
+          fcmToken: contact.fcmToken,
+        });
+      }
+    }
+
+    // Also include registered devices for ACCEPTED linked NoctOwl guardians
+    if (
+      typeof this.prisma.guardianContact?.findMany === 'function' &&
+      typeof this.prisma.userDevice?.findMany === 'function'
+    ) {
+      const acceptedGuardians = await this.prisma.guardianContact.findMany({
+        where: {
+          userId: notification.userId,
+          status: GuardianInviteStatus.ACCEPTED,
+          guardianUserId: { not: null },
+        },
+        select: { guardianUserId: true },
+      });
+      const guardianUserIds = acceptedGuardians
+        .map((g) => g.guardianUserId)
+        .filter((id): id is string => Boolean(id));
+
+      if (guardianUserIds.length > 0) {
+        const guardianDevices = await this.prisma.userDevice.findMany({
+          where: {
+            userId: { in: guardianUserIds },
+            pushToken: { not: null },
+          },
+          select: { id: true, pushToken: true },
+        });
+        for (const dev of guardianDevices) {
+          if (dev.pushToken && !tokenMap.has(dev.pushToken)) {
+            tokenMap.set(dev.pushToken, {
+              id: `device:${dev.id}`,
+              fcmToken: dev.pushToken,
+            });
+          }
+        }
+      }
+    }
+
+    const targetContacts = Array.from(tokenMap.values());
 
     if (targetContacts.length === 0) {
       this.logger.warn(
@@ -239,6 +283,33 @@ export class NotificationProcessor extends WorkerHost {
       deliverySummary,
     } as unknown as Prisma.InputJsonValue;
 
+    const syncUnifiedDelivery = async (
+      status: DeliveryStatus,
+      failureReason: string | null = null,
+    ) => {
+      const evId = existingMetadata.emergencyEventId;
+      if (
+        typeof evId === 'string' &&
+        typeof this.prisma.emergencyNotificationDelivery?.updateMany === 'function'
+      ) {
+        await this.prisma.emergencyNotificationDelivery
+          .updateMany({
+            where: {
+              emergencyEventId: evId,
+              externalMessageId: notificationId,
+            },
+            data: {
+              status,
+              failureReason,
+              ...(status === DeliveryStatus.DELIVERED
+                ? { deliveredAt: new Date() }
+                : {}),
+            },
+          })
+          .catch(() => undefined);
+      }
+    };
+
     if (failedCount === 0 && deliveredCount === targetContacts.length) {
       await this.prisma.notification.update({
         where: { id: notificationId },
@@ -250,6 +321,7 @@ export class NotificationProcessor extends WorkerHost {
           metadata: nextMetadata,
         },
       });
+      await syncUnifiedDelivery(DeliveryStatus.DELIVERED, null);
       this.metricsService?.recordBullmqJob(
         EMERGENCY_NOTIFICATIONS_QUEUE,
         'completed',
@@ -319,6 +391,7 @@ export class NotificationProcessor extends WorkerHost {
         metadata: nextMetadata,
       },
     });
+    await syncUnifiedDelivery(DeliveryStatus.FAILED, failureReason);
     this.metricsService?.recordBullmqJob(
       EMERGENCY_NOTIFICATIONS_QUEUE,
       'failed',

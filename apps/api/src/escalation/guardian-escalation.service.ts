@@ -4,6 +4,7 @@ import {
   DeliveryStatus,
   EscalationTarget,
   EscalationTrigger,
+  GuardianInviteStatus,
   NotificationType,
 } from '@prisma/client';
 import { Queue } from 'bullmq';
@@ -49,7 +50,10 @@ export class GuardianEscalationService {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
-        guardians: { orderBy: { priority: 'asc' } },
+        guardians: {
+          where: { status: GuardianInviteStatus.ACCEPTED },
+          orderBy: { priority: 'asc' },
+        },
       },
     });
 
@@ -57,6 +61,10 @@ export class GuardianEscalationService {
       this.logger.warn(`Cannot escalate for non-existent user ${userId}`);
       return;
     }
+
+    const acceptedGuardians = user.guardians.filter(
+      (g) => !g.status || g.status === GuardianInviteStatus.ACCEPTED,
+    );
 
     const config: EscalationConfig = {
       ...DEFAULT_ESCALATION_CONFIG,
@@ -72,9 +80,9 @@ export class GuardianEscalationService {
       await this.sendPush(userId, tripId, trigger);
     }
 
-    // 2. SMS after smsDelay (if configured and guardians exist)
-    if (config.sms && user.guardians.length > 0) {
-      for (const guardian of user.guardians) {
+    // 2. SMS after smsDelay (if configured and accepted guardians exist)
+    if (config.sms && acceptedGuardians.length > 0) {
+      for (const guardian of acceptedGuardians) {
         await this.prisma.escalationEvent.create({
           data: {
             userId,
@@ -98,9 +106,9 @@ export class GuardianEscalationService {
       );
     }
 
-    // 3. Call after callDelay (if configured and guardians exist)
-    if (config.call && user.guardians.length > 0) {
-      for (const guardian of user.guardians) {
+    // 3. Call after callDelay (if configured and accepted guardians exist)
+    if (config.call && acceptedGuardians.length > 0) {
+      for (const guardian of acceptedGuardians) {
         await this.prisma.escalationEvent.create({
           data: {
             userId,

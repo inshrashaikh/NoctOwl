@@ -140,8 +140,18 @@ function resolveConnectedSockets(server: unknown): Map<string, Socket> | null {
 @WebSocketGateway({
   namespace: '/tracking',
   cors: {
-    origin: validateTrackingCorsOrigin,
+    origin: (_origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+      callback(null, true);
+    },
     credentials: true,
+  },
+  allowRequest: (
+    req: { headers?: { origin?: string; host?: string } },
+    callback: (err: string | null | undefined, success: boolean) => void,
+  ) => {
+    const origin = typeof req.headers?.origin === 'string' ? req.headers.origin : undefined;
+    const hostHeader = typeof req.headers?.host === 'string' ? req.headers.host : undefined;
+    callback(null, isTrackingCorsOriginAllowed(origin, hostHeader));
   },
 })
 export class TrackingGateway

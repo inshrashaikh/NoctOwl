@@ -80,11 +80,13 @@ export class InactivityProcessor extends WorkerHost {
         if (timeDiffMs >= 10 * 60 * 1000) {
           isInactive = true;
         } else {
-          // Check if speed < 1 km/h for all recent points
-          const allLowSpeed = recentLocations.every(
-            (loc) => (loc.speed ?? 0) < 1.0,
+          // Check only readings with valid numeric speed; null speed is unknown, not stationary
+          const withSpeed = recentLocations.filter(
+            (loc) => typeof loc.speed === 'number' && Number.isFinite(loc.speed),
           );
-          if (allLowSpeed && recentLocations.length >= 1) {
+          const allLowSpeed =
+            withSpeed.length >= 1 && withSpeed.every((loc) => (loc.speed as number) < 1.0);
+          if (allLowSpeed) {
             isInactive = true;
           }
         }
@@ -122,6 +124,18 @@ export class InactivityProcessor extends WorkerHost {
             delay: followUpDelay,
           },
         );
+      } else {
+        // User is actively moving: schedule the next periodic inactivity check
+        await this.inactivityQueue
+          .add(
+            'inactivity-check-10m',
+            { tripId, userId },
+            {
+              delay: 10 * 60 * 1000,
+              removeOnComplete: true,
+            },
+          )
+          .catch(() => undefined);
       }
     } else if (
       job.name === 'inactivity-check-15m' ||

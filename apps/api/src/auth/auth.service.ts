@@ -246,15 +246,13 @@ export class AuthService {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
+    const digest = this.digestToken(refreshToken);
     const storedHash = await this.redis.get(refreshTokenKey(payload.sub));
     if (!storedHash) {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    const matches = await bcrypt.compare(
-      this.digestToken(refreshToken),
-      storedHash,
-    );
+    const matches = await bcrypt.compare(digest, storedHash);
     if (!matches) {
       throw new UnauthorizedException('Invalid refresh token');
     }

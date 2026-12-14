@@ -239,6 +239,10 @@ export class RedisService implements OnModuleDestroy {
     return this.client.del(key);
   }
 
+  async expire(key: string, ttlSeconds: number): Promise<number> {
+    return this.client.expire(key, ttlSeconds);
+  }
+
   async reserveOtpRequestAtomically(params: {
     lockoutKey: string;
     cooldownKey: string;

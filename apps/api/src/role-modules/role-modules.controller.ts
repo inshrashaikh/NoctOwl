@@ -141,6 +141,7 @@ export class RoleModulesController {
       id,
       dto,
       isAdminOrPeerResponder,
+      user.role === Role.ADMIN,
     );
   }
 
@@ -168,6 +169,7 @@ export class RoleModulesController {
       id,
       dto,
       isAuthorizedResponder,
+      user.role === Role.ADMIN,
     );
   }
 

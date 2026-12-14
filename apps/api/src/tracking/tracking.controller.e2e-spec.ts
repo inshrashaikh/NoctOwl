@@ -1,5 +1,9 @@
 import { INestApplication } from '@nestjs/common';
-import { EscalationTrigger, TripStatus } from '@prisma/client';
+import {
+  EmergencyEventSource,
+  EmergencyEventState,
+  TripStatus,
+} from '@prisma/client';
 import request from 'supertest';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -87,7 +91,7 @@ describe('TrackingController (e2e)', () => {
     expect(listRes.body).toHaveLength(1);
     expect(listRes.body[0].id).toBe(firstRes.body.locationId);
 
-    // Route deviation test: seed RouteCache, ingest 3 far points -> EscalationEvent ROUTE_DEVIATION
+    // Route deviation test: seed RouteCache, ingest 3 far points -> unified EmergencyEvent (AWAITING_CONFIRMATION)
     const prisma = app.get(PrismaService);
     // Polyline for coordinates around (19.865, 75.318)
     await prisma.routeCache.upsert({
@@ -127,14 +131,15 @@ describe('TrackingController (e2e)', () => {
       await new Promise((resolve) => setTimeout(resolve, 1100));
     }
 
-    const escalationEvent = await prisma.escalationEvent.findFirst({
+    const emergencyEvent = await prisma.emergencyEvent.findFirst({
       where: {
         tripId,
-        triggerType: EscalationTrigger.ROUTE_DEVIATION,
+        source: EmergencyEventSource.ROUTE_DEVIATION,
       },
     });
-    expect(escalationEvent).toBeDefined();
-    expect(escalationEvent?.triggerType).toBe(EscalationTrigger.ROUTE_DEVIATION);
+    expect(emergencyEvent).toBeDefined();
+    expect(emergencyEvent?.source).toBe(EmergencyEventSource.ROUTE_DEVIATION);
+    expect(emergencyEvent?.state).toBe(EmergencyEventState.AWAITING_CONFIRMATION);
 
     // Inactivity safe-check endpoint test: cancels escalation
     const safeCheckRes = await request(app.getHttpServer())
@@ -144,5 +149,5 @@ describe('TrackingController (e2e)', () => {
 
     expect(safeCheckRes.body.safe).toBe(true);
     expect(safeCheckRes.body.status).toBe('SAFE');
-  });
+  }, 15000);
 });

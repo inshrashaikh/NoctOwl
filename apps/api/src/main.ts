@@ -12,14 +12,19 @@ async function bootstrap() {
   });
   configureApp(app);
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('NoctOwl API')
-    .setDescription('Safety-oriented night-travel companion API')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api-docs', app, document);
+  if (
+    process.env.NODE_ENV !== 'production' ||
+    process.env.ENABLE_SWAGGER === 'true'
+  ) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('NoctOwl API')
+      .setDescription('Safety-oriented night-travel companion API')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('api-docs', app, document);
+  }
 
   app.enableShutdownHooks();
   const port = process.env.PORT ? Number(process.env.PORT) : 3000;

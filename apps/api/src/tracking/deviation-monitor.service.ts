@@ -83,6 +83,9 @@ export class DeviationMonitorService {
     try {
       await this.redis.lpush(redisKey, distanceMeters.toString());
       await this.redis.ltrim(redisKey, 0, 4);
+      if (typeof this.redis.expire === 'function') {
+        await this.redis.expire(redisKey, 3600);
+      }
     } catch (e) {
       this.logger.warn(`Failed to push deviation to Redis: ${e}`);
     }

@@ -50,6 +50,7 @@ export class AuthController {
   }
 
   @Post('refresh')
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Rotate refresh token for a new token pair' })
   @ApiResponse({ status: 200, description: 'Refreshed token pair' })

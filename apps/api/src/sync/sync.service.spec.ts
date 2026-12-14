@@ -97,7 +97,7 @@ describe('SyncService', () => {
       tripId,
       'user-1',
       expect.objectContaining({ lat: 12.97, lon: 77.59, timestamp: occurredAt }),
-      { skipThrottle: true, allowStaleTimestamp: true },
+      { skipThrottle: true, allowStaleTimestamp: true, skipLiveDeviation: true },
     );
     expect(geofencingService.checkGeofence).toHaveBeenCalledWith(
       'user-1',

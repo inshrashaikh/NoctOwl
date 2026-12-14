@@ -122,6 +122,7 @@ model TripLocation {
   timestamp DateTime @default(now())
 
   @@index([tripId, timestamp])
+  @@index([timestamp])
 }
 
 model RouteCache {
@@ -438,6 +439,9 @@ model EscalationEvent {
   errorCode   String?
   createdAt   DateTime          @default(now())
   deliveredAt DateTime?
+
+  @@index([externalId])
+  @@index([userId, tripId, targetType, status])
 }
 
 model AurangabadRiskSegment {
@@ -468,6 +472,7 @@ model HarshEvent {
   createdAt DateTime       @default(now())
 
   @@index([tripId, timestamp])
+  @@index([timestamp])
 }
 
 enum AppRoleCode {
@@ -768,6 +773,7 @@ model CachedMapFeature {
   updatedAt           DateTime              @updatedAt
 
   @@index([category, lat, lon])
+  @@index([lat, lon, expiresAt])
   @@index([isAssistancePartner])
   @@index([expiresAt])
 }
@@ -781,6 +787,8 @@ model OverpassBboxCache {
   errorMessage String?
   fetchedAt    DateTime @default(now())
   expiresAt    DateTime
+
+  @@index([expiresAt])
 }
 
 model DataProvenanceRecord {
