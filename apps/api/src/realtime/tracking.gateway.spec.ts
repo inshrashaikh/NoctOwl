@@ -683,8 +683,10 @@ describe('TrackingGateway', () => {
 
       expect(to).toHaveBeenCalledWith('trip:trip-1');
       expect(emit).toHaveBeenCalledWith('trip:location', {
+        tripId: 'trip-1',
         lat: 12.9,
         lon: 77.5,
+        accuracy: 5,
         speed: 10,
         heading: 90,
         timestamp: ts,
@@ -721,6 +723,55 @@ describe('TrackingGateway', () => {
         lon: 77.5,
         occurredAt,
       });
+    });
+
+    it('allows accepted guardian with active TripShare into trip:{tripId} and revokes immediately', async () => {
+      const guardianPrisma = {
+        ...prisma,
+        tripShare: { findFirst: jest.fn().mockResolvedValue({ id: 'share-1' }) },
+        emergencyEvent: { findFirst: jest.fn().mockResolvedValue(null) },
+        guardianContact: { findFirst: jest.fn().mockResolvedValue(null) },
+        driverSafetyProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+        userConsent: { findUnique: jest.fn().mockResolvedValue(null) },
+      };
+      const mod = await Test.createTestingModule({
+        providers: [
+          TrackingGateway,
+          { provide: JwtService, useValue: jwtService },
+          { provide: ConfigService, useValue: configService },
+          { provide: PrismaService, useValue: guardianPrisma },
+        ],
+      }).compile();
+      const gGateway = mod.get(TrackingGateway);
+
+      guardianPrisma.trip.findUnique.mockResolvedValue({
+        id: 'trip-99',
+        userId: 'owner-1',
+      });
+      const guardSocket = createAuthenticatedSocket({ userId: 'guard-1' });
+      guardSocket.rooms.add('trip:trip-99');
+      guardSocket.rooms.add('guardian:guard-1');
+
+      const joinRes = await gGateway.handleJoinTrip(guardSocket, {
+        tripId: 'trip-99',
+      });
+      expect(joinRes).toEqual({ joined: true, tripId: 'trip-99' });
+
+      const emit = jest.fn();
+      const to = jest.fn().mockReturnValue({ emit });
+      gGateway.server = {
+        to,
+        sockets: {
+          sockets: new Map([['sock-g', guardSocket]]),
+        },
+      } as unknown as Server;
+
+      await gGateway.revokeGuardianAccessFromTrip('guard-1', 'trip-99');
+      expect(guardSocket.leave).toHaveBeenCalledWith('trip:trip-99');
+      expect(guardSocket.emit).toHaveBeenCalledWith(
+        'guardian:share_revoked',
+        expect.objectContaining({ tripId: 'trip-99' }),
+      );
     });
   });
 });

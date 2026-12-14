@@ -16,6 +16,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  getLocationSharingStatus,
+  updateAutoSharePreference,
+} from '../api/safety';
+import { GuardianConnectPanel } from '../components/safety/GuardianConnectPanel';
+import {
   AppRoleCode,
   getProfile,
   OccupationProfileInput,
@@ -76,6 +81,8 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
   const [homeLon, setHomeLon] = useState<string>('');
   const [loadingLocation, setLoadingLocation] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [autoShareTrips, setAutoShareTrips] = useState<boolean>(true);
+  const [linkedCount, setLinkedCount] = useState<number>(0);
 
   useEffect(() => {
     void getProfile()
@@ -100,6 +107,12 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
             profile.routePreferences.womenFocusedSafety === true,
           );
         }
+      })
+      .catch(() => undefined);
+    void getLocationSharingStatus()
+      .then((s) => {
+        setAutoShareTrips(s.autoShareTrips);
+        setLinkedCount(s.acceptedGuardianCount);
       })
       .catch(() => undefined);
   }, []);
@@ -237,6 +250,9 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
       });
 
       if (complete) {
+        if (linkedCount > 0) {
+          await updateAutoSharePreference(autoShareTrips).catch(() => undefined);
+        }
         Alert.alert('Profile Ready', 'Your safety profile has been saved.');
         navigation.replace('TripList');
       }
@@ -273,6 +289,8 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
         <View style={[styles.progressDot, step >= 2 && styles.progressActive]} />
         <View style={[styles.progressLine, step >= 3 && styles.progressActive]} />
         <View style={[styles.progressDot, step >= 3 && styles.progressActive]} />
+        <View style={[styles.progressLine, step >= 4 && styles.progressActive]} />
+        <View style={[styles.progressDot, step >= 4 && styles.progressActive]} />
       </View>
 
       {step === 1 && (
@@ -586,15 +604,67 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
             </Pressable>
             <Pressable
               style={[styles.primaryBtn, styles.flexBtn]}
-              onPress={() => void handleSaveProgress(true)}
-              disabled={submitting}
+              onPress={() => {
+                if (!termsConsent) {
+                  Alert.alert(
+                    'Consent Required',
+                    'Please accept terms and location processing consent to continue.',
+                  );
+                  return;
+                }
+                void handleSaveProgress(false);
+                setStep(4);
+              }}
             >
-              {submitting ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={styles.primaryBtnText}>Complete Setup</Text>
-              )}
+              <Text style={styles.primaryBtnText}>
+                Next: Connect Guardian (Optional)
+              </Text>
             </Pressable>
+          </View>
+        </View>
+      )}
+
+      {step === 4 && (
+        <View style={{ gap: 14 }}>
+          <GuardianConnectPanel
+            compact
+            onChanged={(list) =>
+              setLinkedCount(list.filter((g) => g.status === 'ACCEPTED').length)
+            }
+          />
+
+          <View style={styles.card}>
+            <Text style={styles.stepTitle}>Location Sharing Preference</Text>
+            <View style={styles.switchRow}>
+              <Text style={styles.toggleText}>
+                Auto-share active navigation trips with linked guardians
+              </Text>
+              <Switch
+                value={autoShareTrips}
+                onValueChange={setAutoShareTrips}
+                trackColor={{ false: '#CBD5E1', true: LIGHT_UI_THEME.accentPrimary }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+
+            <View style={styles.navRow}>
+              <Pressable style={styles.backBtn} onPress={() => setStep(3)}>
+                <Text style={styles.backBtnText}>Back</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={() => void handleSaveProgress(true)}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.primaryBtnText}>
+                    {linkedCount > 0 ? 'Complete Setup' : 'Skip & Finish Setup'}
+                  </Text>
+                )}
+              </Pressable>
+            </View>
           </View>
         </View>
       )}

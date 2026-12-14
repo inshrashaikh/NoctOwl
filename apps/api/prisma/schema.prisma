@@ -7,53 +7,57 @@ datasource db {
 }
 
 model User {
-  id                        String                       @id @default(uuid())
-  phone                     String                       @unique
-  name                      String?
-  email                     String?                      @unique
-  passwordHash              String?
-  role                      Role                         @default(USER)
-  active                    Boolean                      @default(true)
-  tokenVersion              Int                          @default(0)
-  createdAt                 DateTime                     @default(now())
-  updatedAt                 DateTime                     @updatedAt
-  profile                   Profile?
-  contacts                  EmergencyContact[]
-  trips                     Trip[]
-  notifications             Notification[]
-  safeZones                 SafeZone[]
-  profession                Profession?
-  gender                    Gender?
-  homeLat                   Float?
-  homeLon                   Float?
-  escalationConfig          Json?
-  onboardingStatus          OnboardingStatus             @default(NOT_STARTED)
-  onboardingStep            String?
-  onboardingCompletedAt     DateTime?
-  activeRoleCode            AppRoleCode?
-  routePreferences          Json?
-  guardians                 GuardianContact[]
-  guardianLinks             GuardianContact[]            @relation("GuardianAccount")
-  escalationEvents          EscalationEvent[]
-  userRoles                 UserRole[]
-  occupationProfiles        OccupationProfile[]
-  consents                  UserConsent[]
-  devices                   UserDevice[]
-  ownedTripShares           TripShare[]                  @relation("TripShareOwner")
-  guardianTripShares        TripShare[]                  @relation("TripShareGuardian")
-  communityReports          CommunityReport[]
-  reportFlags               ReportAbuseFlag[]
-  driverShiftSessions       DriverShiftSession[]
-  driverFatigueChecks       DriverFatigueCheckIn[]
-  buddyRequestsSent         StaffBuddyRequest[]          @relation("BuddyRequester")
-  buddyRequestsAccepted     StaffBuddyRequest[]          @relation("BuddyAccepter")
-  duressAlertsRaised        WorkplaceDuressAlert[]       @relation("DuressUser")
-  duressAlertsResponded     WorkplaceDuressAlert[]       @relation("DuressResponder")
-  healthcareBuddySess       HealthcareBuddySession[]
-  confidentialReports       ConfidentialIncidentReport[] @relation("ConfidentialReporter")
-  commuterJourneys          CommuterJourney[]
-  savedPlaces               SavedPlace[]
-  collectiveContributions   CollectiveSegmentContributor[]
+  id                      String                         @id @default(uuid())
+  phone                   String                         @unique
+  name                    String?
+  email                   String?                        @unique
+  passwordHash            String?
+  role                    Role                           @default(USER)
+  active                  Boolean                        @default(true)
+  tokenVersion            Int                            @default(0)
+  createdAt               DateTime                       @default(now())
+  updatedAt               DateTime                       @updatedAt
+  profile                 Profile?
+  contacts                EmergencyContact[]
+  trips                   Trip[]
+  notifications           Notification[]
+  safeZones               SafeZone[]
+  profession              Profession?
+  gender                  Gender?
+  homeLat                 Float?
+  homeLon                 Float?
+  escalationConfig        Json?
+  onboardingStatus        OnboardingStatus               @default(NOT_STARTED)
+  onboardingStep          String?
+  onboardingCompletedAt   DateTime?
+  activeRoleCode          AppRoleCode?
+  routePreferences        Json?
+  guardians               GuardianContact[]
+  guardianLinks           GuardianContact[]              @relation("GuardianAccount")
+  escalationEvents        EscalationEvent[]
+  userRoles               UserRole[]
+  occupationProfiles      OccupationProfile[]
+  consents                UserConsent[]
+  devices                 UserDevice[]
+  ownedTripShares         TripShare[]                    @relation("TripShareOwner")
+  guardianTripShares      TripShare[]                    @relation("TripShareGuardian")
+  communityReports        CommunityReport[]
+  reportFlags             ReportAbuseFlag[]
+  driverShiftSessions     DriverShiftSession[]
+  driverFatigueChecks     DriverFatigueCheckIn[]
+  buddyRequestsSent       StaffBuddyRequest[]            @relation("BuddyRequester")
+  buddyRequestsAccepted   StaffBuddyRequest[]            @relation("BuddyAccepter")
+  duressAlertsRaised      WorkplaceDuressAlert[]         @relation("DuressUser")
+  duressAlertsResponded   WorkplaceDuressAlert[]         @relation("DuressResponder")
+  healthcareBuddySess     HealthcareBuddySession[]
+  confidentialReports     ConfidentialIncidentReport[]   @relation("ConfidentialReporter")
+  commuterJourneys        CommuterJourney[]
+  savedPlaces             SavedPlace[]
+  collectiveContributions CollectiveSegmentContributor[]
+  driverSafetyProfile     DriverSafetyProfile?
+  pairingRequestsOwned    GuardianPairingRequest[]       @relation("PairingOwner")
+  pairingRequestsClaimed  GuardianPairingRequest[]       @relation("PairingGuardian")
+  emergencyEvents         EmergencyEvent[]               @relation("EmergencyOwner")
 }
 
 model Profile {
@@ -103,6 +107,7 @@ model Trip {
   harshEvents      HarshEvent[]
   shares           TripShare[]
   commuterJourneys CommuterJourney[]
+  emergencyEvents  EmergencyEvent[]
 }
 
 model TripLocation {
@@ -392,6 +397,7 @@ enum EscalationTrigger {
   WORKPLACE_DURESS
   HEALTHCARE_BUDDY_MISSED_CHECKIN
   COMMUTER_MISSED_ARRIVAL
+  ACCIDENT_DETECTED
 }
 
 enum EscalationTarget {
@@ -968,29 +974,29 @@ model StaffBuddyRequest {
 }
 
 model WorkplaceDuressAlert {
-  id                      String            @id @default(uuid())
-  userId                  String
-  user                    User              @relation("DuressUser", fields: [userId], references: [id], onDelete: Cascade)
-  workplaceName           String
-  locationLabel           String
-  lat                     Float?
-  lon                     Float?
-  locationUpdatedAt       DateTime?
-  silentMode              Boolean           @default(true)
-  ackTimeoutSeconds       Int               @default(120)
-  ackDeadlineAt           DateTime
-  escalatedAt             DateTime?
+  id                   String            @id @default(uuid())
+  userId               String
+  user                 User              @relation("DuressUser", fields: [userId], references: [id], onDelete: Cascade)
+  workplaceName        String
+  locationLabel        String
+  lat                  Float?
+  lon                  Float?
+  locationUpdatedAt    DateTime?
+  silentMode           Boolean           @default(true)
+  ackTimeoutSeconds    Int               @default(120)
+  ackDeadlineAt        DateTime
+  escalatedAt          DateTime?
   notifiedResponderIds String[]
-  clientId                String?
-  status                  DuressAlertStatus @default(ACTIVE)
-  responderId             String?
-  responder               User?             @relation("DuressResponder", fields: [responderId], references: [id], onDelete: SetNull)
-  responderName           String?
-  acknowledgedAt          DateTime?
-  resolvedAt              DateTime?
-  resolutionNote          String?
-  createdAt               DateTime          @default(now())
-  updatedAt               DateTime          @updatedAt
+  clientId             String?
+  status               DuressAlertStatus @default(ACTIVE)
+  responderId          String?
+  responder            User?             @relation("DuressResponder", fields: [responderId], references: [id], onDelete: SetNull)
+  responderName        String?
+  acknowledgedAt       DateTime?
+  resolvedAt           DateTime?
+  resolutionNote       String?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
 
   @@unique([userId, clientId])
   @@index([status, workplaceName, createdAt])
@@ -1154,15 +1160,153 @@ model CollectiveSegmentMemory {
 }
 
 model CollectiveSegmentContributor {
-  id                String                @id @default(uuid())
+  id                String                  @id @default(uuid())
   segmentMemoryId   String
   segmentMemory     CollectiveSegmentMemory @relation(fields: [segmentMemoryId], references: [id], onDelete: Cascade)
   userId            String
-  user              User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  lastContributedAt DateTime              @default(now())
+  user              User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastContributedAt DateTime                @default(now())
   expiresAt         DateTime
 
   @@unique([segmentMemoryId, userId])
   @@index([userId])
   @@index([expiresAt])
+}
+
+enum VehicleCategory {
+  CAR
+  MOTORCYCLE
+  AUTO_RICKSHAW
+  OTHER
+}
+
+enum DriverSensitivityMode {
+  STANDARD
+  CONSERVATIVE
+}
+
+enum PairingRequestStatus {
+  PENDING_CLAIM
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  EXPIRED
+  REVOKED
+}
+
+enum EmergencyEventSource {
+  ACCIDENT_SENSOR
+  ROUTE_DEVIATION
+  MANUAL_SOS
+  INACTIVITY
+}
+
+enum EmergencyEventState {
+  DETECTED
+  AWAITING_CONFIRMATION
+  CANCELLED
+  ESCALATED
+  NOTIFIED
+  RESOLVED
+}
+
+enum EmergencyDeliveryChannel {
+  PUSH
+  SMS
+  CALL
+  WEBSOCKET
+}
+
+model DriverSafetyProfile {
+  id                       String                @id @default(uuid())
+  userId                   String                @unique
+  user                     User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enabled                  Boolean               @default(false)
+  vehicleCategory          VehicleCategory       @default(CAR)
+  accidentDetectionConsent Boolean               @default(false)
+  emergencyLocationConsent Boolean               @default(false)
+  routeDeviationConsent    Boolean               @default(true)
+  confirmationCountdownSec Int                   @default(25)
+  sensitivityMode          DriverSensitivityMode @default(STANDARD)
+  primaryGuardianContactId String?
+  consentGrantedAt         DateTime?
+  createdAt                DateTime              @default(now())
+  updatedAt                DateTime              @updatedAt
+}
+
+model GuardianPairingRequest {
+  id                String               @id @default(uuid())
+  ownerUserId       String
+  owner             User                 @relation("PairingOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  guardianUserId    String?
+  guardian          User?                @relation("PairingGuardian", fields: [guardianUserId], references: [id], onDelete: SetNull)
+  guardianContactId String?
+  codeHash          String               @unique
+  codePrefix        String
+  guardianLabel     String?
+  relationship      String?
+  status            PairingRequestStatus @default(PENDING_CLAIM)
+  expiresAt         DateTime
+  claimedAt         DateTime?
+  respondedAt       DateTime?
+  revokedAt         DateTime?
+  createdAt         DateTime             @default(now())
+
+  @@index([ownerUserId, status])
+  @@index([guardianUserId, status])
+  @@index([expiresAt])
+}
+
+model EmergencyEvent {
+  id                     String                          @id @default(uuid())
+  userId                 String
+  user                   User                            @relation("EmergencyOwner", fields: [userId], references: [id], onDelete: Cascade)
+  tripId                 String?
+  trip                   Trip?                           @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  source                 EmergencyEventSource
+  state                  EmergencyEventState             @default(DETECTED)
+  dedupeKey              String?                         @unique
+  clientId               String?
+  confidenceScore        Float?
+  sensorSummary          Json?
+  lat                    Float?
+  lon                    Float?
+  accuracyMeters         Float?
+  locationCapturedAt     DateTime?
+  confirmationDeadlineAt DateTime?
+  acknowledgedAt         DateTime?
+  acknowledgedByUserId   String?
+  escalatedAt            DateTime?
+  resolvedAt             DateTime?
+  resolutionReason       String?
+  createdAt              DateTime                        @default(now())
+  updatedAt              DateTime                        @updatedAt
+  deliveries             EmergencyNotificationDelivery[]
+
+  @@index([userId, state, createdAt])
+  @@index([tripId, createdAt])
+  @@index([confirmationDeadlineAt])
+}
+
+model EmergencyNotificationDelivery {
+  id                 String                   @id @default(uuid())
+  emergencyEventId   String
+  emergencyEvent     EmergencyEvent           @relation(fields: [emergencyEventId], references: [id], onDelete: Cascade)
+  guardianContactId  String?
+  emergencyContactId String?
+  guardianUserId     String?
+  channel            EmergencyDeliveryChannel
+  recipientName      String?
+  targetMasked       String?
+  status             DeliveryStatus           @default(PENDING)
+  attemptCount       Int                      @default(0)
+  externalMessageId  String?
+  failureReason      String?
+  lastAttemptAt      DateTime?
+  deliveredAt        DateTime?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+
+  @@index([emergencyEventId, channel])
+  @@index([guardianUserId, createdAt])
 }

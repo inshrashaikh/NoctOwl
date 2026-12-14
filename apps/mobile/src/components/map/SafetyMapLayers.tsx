@@ -60,10 +60,25 @@ function SafetyMapLayersInner({
 }: SafetyMapLayersProps): React.JSX.Element {
   const isNight = mapTheme === 'night';
 
-  const visibleMarkers = useMemo(
-    () => filterMarkersByPreferences(markers, preferences).slice(0, 260),
-    [markers, preferences],
-  );
+  const visibleMarkers = useMemo(() => {
+    const filtered = filterMarkersByPreferences(markers, preferences);
+    const prioritized = [...filtered].sort((a, b) => {
+      const rankA =
+        a.category === 'HOSPITAL' ||
+        a.category === 'POLICE_STATION' ||
+        a.category === 'ACCIDENT_BLACK_SPOT'
+          ? 0
+          : 1;
+      const rankB =
+        b.category === 'HOSPITAL' ||
+        b.category === 'POLICE_STATION' ||
+        b.category === 'ACCIDENT_BLACK_SPOT'
+          ? 0
+          : 1;
+      return rankA - rankB;
+    });
+    return prioritized.slice(0, 320);
+  }, [markers, preferences]);
 
   const visibleZones = useMemo(
     () =>
@@ -178,10 +193,13 @@ function SafetyMapLayersInner({
         />
       </GeoJSONSource>
 
-      {/* Native Collision-Avoided POI & Hazard Symbol Markers (no numbered blue cluster blobs) */}
+      {/* Zoom-aware compact POI & Hazard markers: clustered when zoomed out, refined unclustered pins when zoomed in */}
       <GeoJSONSource
         id="safety-poi-markers"
         data={markersGeoJson}
+        cluster
+        clusterRadius={34}
+        clusterMaxZoom={13.2}
         tolerance={0.5}
         onPress={(e) => {
           try {
@@ -189,6 +207,21 @@ function SafetyMapLayersInner({
             if (!feature) return;
             e.stopPropagation?.();
             const props = (feature.properties ?? {}) as Record<string, unknown>;
+            if (props.cluster || props.point_count != null) {
+              const geom = feature.geometry as
+                | { coordinates?: [number, number] }
+                | undefined;
+              const coords = geom?.coordinates;
+              if (
+                Array.isArray(coords) &&
+                coords.length >= 2 &&
+                typeof coords[0] === 'number' &&
+                typeof coords[1] === 'number'
+              ) {
+                onPressCluster?.(coords[0], coords[1]);
+              }
+              return;
+            }
             const id = String(props.id ?? '');
             const found = visibleMarkers.find((m) => m.id === id);
             if (found) {
@@ -200,10 +233,41 @@ function SafetyMapLayersInner({
         }}
       >
         <Layer
+          id="safety-poi-cluster-circle"
+          type="circle"
+          minzoom={9.5}
+          maxzoom={13.5}
+          filter={['has', 'point_count']}
+          paint={{
+            'circle-color': isNight ? '#1E293B' : '#FFFFFF',
+            'circle-radius': ['step', ['get', 'point_count'], 10, 10, 12, 30, 14],
+            'circle-opacity': 0.92,
+            'circle-stroke-width': 1.5,
+            'circle-stroke-color': isNight ? '#64748B' : '#475569',
+          }}
+        />
+        <Layer
+          id="safety-poi-cluster-count"
+          type="symbol"
+          minzoom={9.5}
+          maxzoom={13.5}
+          filter={['has', 'point_count']}
+          layout={{
+            'text-field': ['get', 'point_count_abbreviated'],
+            'text-font': MAP_SYMBOL_TEXT_FONT,
+            'text-size': 10,
+            'text-allow-overlap': true,
+            'text-ignore-placement': true,
+          }}
+          paint={{
+            'text-color': isNight ? '#F8FAFC' : '#0F172A',
+          }}
+        />
+        <Layer
           id="safety-poi-priority"
           type="symbol"
           minzoom={10.5}
-          filter={['==', ['get', 'priority'], 1]}
+          filter={['all', ['!', ['has', 'point_count']], ['==', ['get', 'priority'], 1]]}
           layout={{
             'icon-image': ['get', 'icon'],
             'icon-size': [
@@ -211,68 +275,70 @@ function SafetyMapLayersInner({
               ['linear'],
               ['zoom'],
               10.5,
-              0.4,
+              0.25,
               13,
-              0.52,
-              16,
-              0.68,
+              0.32,
+              15.5,
+              0.4,
+              17,
+              0.46,
             ],
             'icon-allow-overlap': false,
             'icon-ignore-placement': false,
             'symbol-sort-key': 1,
             'text-field': preferences.showLabels
-              ? ['step', ['zoom'], '', 13.5, ['get', 'name']]
+              ? ['step', ['zoom'], '', 13.8, ['get', 'name']]
               : '',
             'text-font': MAP_SYMBOL_TEXT_FONT,
-            'text-size': 11,
-            'text-offset': [0, 1.4],
+            'text-size': 10,
+            'text-offset': [0, 1.15],
             'text-anchor': 'top',
-            'text-max-width': 10,
+            'text-max-width': 9,
             'text-optional': true,
             'text-allow-overlap': false,
           }}
           paint={{
             'text-color': labelTextColor,
             'text-halo-color': labelHaloColor,
-            'text-halo-width': 1.6,
+            'text-halo-width': 1.5,
           }}
         />
         <Layer
           id="safety-poi-secondary"
           type="symbol"
-          minzoom={12.5}
-          filter={['!=', ['get', 'priority'], 1]}
+          minzoom={12.0}
+          filter={['all', ['!', ['has', 'point_count']], ['!=', ['get', 'priority'], 1]]}
           layout={{
             'icon-image': ['get', 'icon'],
             'icon-size': [
               'interpolate',
               ['linear'],
               ['zoom'],
-              12.5,
-              0.42,
-              14.5,
-              0.54,
+              12.0,
+              0.21,
+              14,
+              0.28,
               16,
-              0.64,
+              0.35,
             ],
             'icon-allow-overlap': false,
             'icon-ignore-placement': false,
             'symbol-sort-key': 2,
             'text-field': preferences.showLabels
-              ? ['step', ['zoom'], '', 14, ['get', 'name']]
+              ? ['step', ['zoom'], '', 14.5, ['get', 'name']]
               : '',
             'text-font': MAP_SYMBOL_TEXT_FONT,
-            'text-size': 10.5,
-            'text-offset': [0, 1.35],
+            'text-size': 9.5,
+            'text-offset': [0, 1.1],
             'text-anchor': 'top',
-            'text-max-width': 10,
+            'text-max-width': 9,
             'text-optional': true,
             'text-allow-overlap': false,
           }}
           paint={{
             'text-color': labelTextColor,
             'text-halo-color': labelHaloColor,
-            'text-halo-width': 1.6,
+            'text-halo-width': 1.5,
           }}
         />
       </GeoJSONSource>

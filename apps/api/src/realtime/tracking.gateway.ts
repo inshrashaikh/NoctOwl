@@ -12,7 +12,13 @@ import {
   WebSocketServer,
   WsException,
 } from '@nestjs/websockets';
-import { GeofenceEventType, Role, TripLocation } from '@prisma/client';
+import {
+  EmergencyEventState,
+  GeofenceEventType,
+  GuardianInviteStatus,
+  Role,
+  TripLocation,
+} from '@prisma/client';
 import { Server, Socket } from 'socket.io';
 import { getCorsWhitelist } from '../app.setup';
 import {
@@ -30,6 +36,23 @@ export interface GeofenceBroadcastPayload {
   lat: number;
   lon: number;
   occurredAt: Date;
+}
+
+export interface GuardianEmergencyBroadcastPayload {
+  eventId: string;
+  ownerUserId: string;
+  ownerName?: string | null;
+  tripId?: string | null;
+  source: string;
+  state: string;
+  lat?: number | null;
+  lon?: number | null;
+  accuracyMeters?: number | null;
+  confidenceScore?: number | null;
+  locationCapturedAt?: string | null;
+  mapsUrl?: string | null;
+  createdAt: string;
+  escalatedAt?: string | null;
 }
 
 interface SocketAuthData {
@@ -151,6 +174,9 @@ export class TrackingGateway
     if (this.authenticatedSockets.has(client)) {
       this.authenticatedSockets.delete(client);
       const userId = (client.data as SocketAuthData | undefined)?.userId;
+      if (userId) {
+        await this.joinPersonalRooms(client, userId);
+      }
       this.logger.log(`Client connected: ${client.id} (userId=${userId})`);
       return;
     }
@@ -164,7 +190,22 @@ export class TrackingGateway
       return;
     }
 
+    await this.joinPersonalRooms(client, result.userId);
     this.logger.log(`Client connected: ${client.id} (userId=${result.userId})`);
+  }
+
+  private async joinPersonalRooms(client: Socket, userId: string): Promise<void> {
+    if (typeof client.join !== 'function') {
+      return;
+    }
+    try {
+      await client.join(this.userRoom(userId));
+      await client.join(this.guardianRoom(userId));
+    } catch (error) {
+      this.logger.warn(
+        `Failed joining personal rooms for userId=${userId}: ${String(error)}`,
+      );
+    }
   }
 
   private async authenticateHandshake(
@@ -381,7 +422,19 @@ export class TrackingGateway
       select: { id: true, userId: true },
     });
 
-    if (!trip || trip.userId !== userId) {
+    if (!trip) {
+      this.logger.warn(
+        `Denied trip:join for userId=${userId} on missing tripId=${tripId}`,
+      );
+      throw new WsException('Forbidden');
+    }
+
+    let authorized = trip.userId === userId;
+    if (!authorized) {
+      authorized = await this.canGuardianAccessTrip(userId, tripId, trip.userId);
+    }
+
+    if (!authorized) {
       this.logger.warn(
         `Denied trip:join for userId=${userId} on tripId=${tripId}`,
       );
@@ -391,6 +444,71 @@ export class TrackingGateway
     await client.join(this.tripRoom(tripId));
     this.logger.log(`userId=${userId} joined room trip:${tripId}`);
     return { joined: true, tripId };
+  }
+
+  private async canGuardianAccessTrip(
+    guardianUserId: string,
+    tripId: string,
+    ownerUserId: string,
+  ): Promise<boolean> {
+    const now = new Date();
+    const activeShare = await this.prisma.tripShare?.findFirst({
+      where: {
+        tripId,
+        guardianUserId,
+        active: true,
+        guardianContact: { status: GuardianInviteStatus.ACCEPTED },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+      select: { id: true },
+    });
+    if (activeShare) {
+      return true;
+    }
+
+    const activeEmergency = await this.prisma.emergencyEvent?.findFirst({
+      where: {
+        tripId,
+        userId: ownerUserId,
+        state: {
+          in: [EmergencyEventState.ESCALATED, EmergencyEventState.NOTIFIED],
+        },
+      },
+      select: { id: true },
+    });
+    if (!activeEmergency) {
+      return false;
+    }
+
+    const guardianLink = await this.prisma.guardianContact?.findFirst({
+      where: {
+        userId: ownerUserId,
+        guardianUserId,
+        status: GuardianInviteStatus.ACCEPTED,
+      },
+      select: { id: true },
+    });
+    if (!guardianLink) {
+      return false;
+    }
+
+    const safetyProfile = await this.prisma.driverSafetyProfile?.findUnique({
+      where: { userId: ownerUserId },
+      select: { emergencyLocationConsent: true },
+    });
+    const emergencyConsent = await this.prisma.userConsent?.findUnique({
+      where: {
+        userId_consentType: {
+          userId: ownerUserId,
+          consentType: 'EMERGENCY_LOCATION_SHARING',
+        },
+      },
+      select: { granted: true },
+    });
+
+    return Boolean(
+      safetyProfile?.emergencyLocationConsent || emergencyConsent?.granted,
+    );
   }
 
   @SubscribeMessage('trip:leave')
@@ -414,8 +532,10 @@ export class TrackingGateway
     }
 
     this.server.to(this.tripRoom(tripId)).emit('trip:location', {
+      tripId,
       lat: location.lat,
       lon: location.lon,
+      accuracy: location.accuracy ?? null,
       speed: location.speed,
       heading: location.heading,
       timestamp: location.timestamp,
@@ -438,6 +558,9 @@ export class TrackingGateway
       lat?: number;
       lon?: number;
       timestamp?: Date;
+      emergencyEventId?: string;
+      state?: string;
+      confirmationDeadlineAt?: string | null;
     },
   ): void {
     if (!this.server) {
@@ -463,7 +586,102 @@ export class TrackingGateway
     this.server.to(this.tripRoom(tripId)).emit('trip:inactivity_check', payload);
   }
 
+  broadcastEmergencyState(
+    userId: string,
+    guardianUserIds: string[],
+    payload: GuardianEmergencyBroadcastPayload,
+  ): number {
+    if (!this.server) {
+      return 0;
+    }
+
+    this.server.to(this.userRoom(userId)).emit('emergency:state', payload);
+
+    let guardianSocketsNotified = 0;
+    const connectedSockets = resolveConnectedSockets(this.server);
+    for (const guardianId of guardianUserIds) {
+      const room = this.guardianRoom(guardianId);
+      if (connectedSockets) {
+        for (const client of connectedSockets.values()) {
+          if (client.rooms?.has?.(room)) {
+            guardianSocketsNotified += 1;
+          }
+        }
+      }
+      this.server.to(room).emit('guardian:emergency_alert', payload);
+    }
+    return guardianSocketsNotified;
+  }
+
+  broadcastGuardianShareUpdated(
+    guardianUserIds: string[],
+    payload: { tripId: string; ownerUserId: string; active: boolean },
+  ): void {
+    if (!this.server) {
+      return;
+    }
+    for (const guardianId of guardianUserIds) {
+      this.server
+        .to(this.guardianRoom(guardianId))
+        .emit('guardian:share_updated', payload);
+    }
+  }
+
+  broadcastPairingEvent(
+    targetUserIds: string[],
+    eventName: 'pairing:requested' | 'pairing:responded' | 'guardian:link_revoked',
+    payload: Record<string, unknown>,
+  ): void {
+    if (!this.server) {
+      return;
+    }
+    for (const uid of targetUserIds) {
+      this.server.to(this.userRoom(uid)).emit(eventName, payload);
+    }
+  }
+
+  async revokeGuardianAccessFromTrip(
+    guardianUserId: string,
+    tripId?: string,
+  ): Promise<void> {
+    const connectedSockets = resolveConnectedSockets(this.server);
+    if (connectedSockets) {
+      for (const client of connectedSockets.values()) {
+        const data = client.data as SocketAuthData | undefined;
+        if (data?.userId !== guardianUserId) {
+          continue;
+        }
+        const targetRoom = tripId ? this.tripRoom(tripId) : null;
+        const roomsToLeave = Array.from(client.rooms ?? []).filter((room) =>
+          targetRoom ? room === targetRoom : room.startsWith('trip:'),
+        );
+        await Promise.all(roomsToLeave.map((room) => client.leave(room)));
+        client.emit('guardian:share_revoked', {
+          tripId: tripId ?? null,
+          revokedAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    if (this.server) {
+      this.server
+        .to(this.guardianRoom(guardianUserId))
+        .emit('guardian:share_revoked', {
+          tripId: tripId ?? null,
+          revokedAt: new Date().toISOString(),
+        });
+    }
+  }
+
   private tripRoom(tripId: string): string {
     return `trip:${tripId}`;
+  }
+
+  private userRoom(userId: string): string {
+    return `user:${userId}`;
+  }
+
+  private guardianRoom(guardianUserId: string): string {
+    return `guardian:${guardianUserId}`;
   }
 }

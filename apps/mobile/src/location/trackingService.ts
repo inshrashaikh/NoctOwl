@@ -1,11 +1,18 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
+import {
+  startLocationSharingSession,
+  stopLocationSharingSession,
+} from '../api/safety';
 import { ingestLocation } from '../api/tracking';
+import { socketClient } from '../realtime/socketClient';
 import { recordHarshEvent } from '../api/trips';
 import { RouteDeviationTracker } from '../bot/routeDeviation';
 import { enqueue, saveLocalTripLocation } from '../db/queue';
+import { accidentDetectorService } from '../sensors/accidentDetector';
 import { HarshEventDetector } from '../sensors/harsh-event-detector';
 import { useBotStore } from '../store/botStore';
+import { useEmergencyStore } from '../store/emergencyStore';
 import { useTripStore } from '../store/tripStore';
 import { flush } from '../sync/syncEngine';
 import { requestLocationPermissions } from './permissions';
@@ -97,6 +104,7 @@ export async function handleLocationSample(
     timestamp: timestampIso,
   };
   useTripStore.getState().setLatestLocation(locPoint);
+  accidentDetectorService.pushGpsSpeed(sample.speed, sample.accuracy);
 
   const tripState = useTripStore.getState();
   const deviation = deviationTracker.processLocation(
@@ -108,6 +116,22 @@ export async function handleLocationSample(
   if (deviation) {
     tripState.setActiveDeviation(deviation);
     void useBotStore.getState().notifyRouteDeviation(deviation);
+    const emergencyState = useEmergencyStore.getState();
+    const consentDeviation =
+      emergencyState.driverProfile?.routeDeviationConsent ?? true;
+    if (
+      consentDeviation &&
+      deviation.distanceMeters >= 350 &&
+      !emergencyState.activePrompt
+    ) {
+      void emergencyState.triggerDeviationConfirmation({
+        tripId,
+        distanceMeters: deviation.distanceMeters,
+        lat: sample.lat,
+        lon: sample.lon,
+        accuracyMeters: sample.accuracy ?? null,
+      });
+    }
   }
 
   try {
@@ -135,6 +159,32 @@ export async function startTripTracking(tripId: string): Promise<void> {
 
   activeTrackedTripId = tripId;
   useTripStore.getState().setIsTracking(true);
+
+  void useEmergencyStore
+    .getState()
+    .loadDriverProfile()
+    .then((profile) => {
+      if (
+        profile?.enabled &&
+        profile.accidentDetectionConsent &&
+        profile.emergencyLocationConsent &&
+        !accidentDetectorService.isRunning()
+      ) {
+        return accidentDetectorService.start(
+          {
+            vehicleCategory: profile.vehicleCategory,
+            sensitivityMode: profile.sensitivityMode,
+          },
+          (result) => {
+            void useEmergencyStore
+              .getState()
+              .triggerAccidentConfirmation(result, tripId);
+          },
+        );
+      }
+      return undefined;
+    })
+    .catch(() => undefined);
 
   harshEventDetector.start(async (type) => {
     const loc = useTripStore.getState().latestLocation;
@@ -205,6 +255,7 @@ export async function stopTripTracking(): Promise<void> {
   deviationTracker.reset();
   useTripStore.getState().setIsTracking(false);
   harshEventDetector.stop();
+  accidentDetectorService.stop();
 
   try {
     const started = await Location.hasStartedLocationUpdatesAsync(
@@ -218,4 +269,72 @@ export async function stopTripTracking(): Promise<void> {
   }
 
   await flush();
+}
+
+export async function startStandaloneLocationSharing(): Promise<{
+  tripId: string;
+  sharedWithCount: number;
+}> {
+  const perms = await requestLocationPermissions();
+  if (!perms.foregroundGranted) {
+    throw new Error('Location permission is required to share live location.');
+  }
+
+  const session = await startLocationSharingSession({ durationMinutes: 180 });
+  useTripStore.getState().setActiveTrip({
+    id: session.tripId,
+    title: session.tripTitle || 'Live Location Sharing',
+    status: 'ACTIVE',
+    startTime: new Date().toISOString(),
+    endTime: null,
+    startLat: null,
+    startLon: null,
+    endLat: null,
+    endLon: null,
+    createdAt: new Date().toISOString(),
+  });
+  socketClient.joinTrip(session.tripId);
+  await startTripTracking(session.tripId);
+
+  try {
+    const pos =
+      (await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      }).catch(() => null)) ?? (await Location.getLastKnownPositionAsync());
+    if (pos?.coords) {
+      await handleLocationSample(session.tripId, {
+        lat: pos.coords.latitude,
+        lon: pos.coords.longitude,
+        accuracy: pos.coords.accuracy,
+        speed: pos.coords.speed,
+        heading: pos.coords.heading,
+        timestamp: pos.timestamp || Date.now(),
+      });
+    }
+  } catch {
+    // Non-fatal: background tracker will emit next fix
+  }
+
+  return {
+    tripId: session.tripId,
+    sharedWithCount: session.sharedWithCount,
+  };
+}
+
+export async function stopStandaloneLocationSharing(
+  tripId?: string,
+): Promise<void> {
+  await stopTripTracking();
+  if (tripId) {
+    socketClient.leaveTrip(tripId);
+  }
+  await stopLocationSharingSession(tripId);
+  const currentActive = useTripStore.getState().activeTrip;
+  if (
+    currentActive &&
+    (!tripId || currentActive.id === tripId) &&
+    currentActive.title === 'Live Location Sharing'
+  ) {
+    useTripStore.getState().setActiveTrip(null);
+  }
 }

@@ -1,13 +1,14 @@
 #!/bin/bash
 # ============================================================
 # NoctOwl — Single-Command Full Stack Launcher
-# Usage:  ./start.sh [--no-mobile] [--no-build] [--help]
+# Usage:  ./start.sh [--no-mobile] [--no-build] [--down] [--help]
 # ============================================================
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NO_MOBILE=false
 NO_BUILD=false
+RUN_DOWN=false
 EXPO_PID=""
 
 # ── Colours ────────────────────────────────────────────────
@@ -26,6 +27,7 @@ Usage: ./start.sh [OPTIONS]
 Options:
   --no-mobile   Start Docker backend/web services only (skip Expo Metro)
   --no-build    Start Docker services without rebuilding images
+  --down        Stop running NoctOwl Docker containers cleanly and exit
   -h, --help    Show this help message
 EOF
 }
@@ -51,10 +53,21 @@ for arg in "$@"; do
   case "$arg" in
     --no-mobile) NO_MOBILE=true ;;
     --no-build)  NO_BUILD=true ;;
+    --down)      RUN_DOWN=true ;;
     -h|--help)   usage; exit 0 ;;
     *)           error "Unknown option '$arg'. Run './start.sh --help' for usage." ;;
   esac
 done
+
+COMPOSE_CMD=(docker compose -f "$ROOT/docker-compose.yml" -f "$ROOT/docker-compose.dev.yml")
+
+if [ "$RUN_DOWN" = true ]; then
+  command -v docker >/dev/null 2>&1 || error "docker not found."
+  info "Stopping NoctOwl Docker services…"
+  "${COMPOSE_CMD[@]}" down --remove-orphans
+  success "Docker stack stopped."
+  exit 0
+fi
 
 # ── Detect LAN IP (ignore Docker bridges & loopback) ──────
 detect_lan_ip() {
@@ -73,14 +86,14 @@ detect_lan_ip() {
 LAN_IP="$(detect_lan_ip)"
 
 echo ""
-echo -e "${BOLD}╔══════════════════════════════════════════════╗${RESET}"
-echo -e "${BOLD}║        🦉  NoctOwl Full Stack Launcher        ║${RESET}"
-echo -e "${BOLD}╚══════════════════════════════════════════════╝${RESET}"
+echo -e "${BOLD}╔══════════════════════════════════════════════════════╗${RESET}"
+echo -e "${BOLD}║          🦉  NoctOwl Full Stack Launcher             ║${RESET}"
+echo -e "${BOLD}╚══════════════════════════════════════════════════════╝${RESET}"
 echo ""
 if [ "$LAN_IP" = "localhost" ]; then
   warn "Could not auto-detect LAN IP. Using localhost."
 else
-  info "LAN IP detected: ${BOLD}$LAN_IP${RESET}"
+  info "LAN IPv4 detected: ${BOLD}$LAN_IP${RESET}"
 fi
 
 # ── Prerequisites ──────────────────────────────────────────
@@ -99,7 +112,7 @@ source "$ROOT/.env"
 set +a
 
 MISSING_VARS=()
-for var in REDIS_PASSWORD OTP_HMAC_SECRET JWT_SECRET JWT_REFRESH_SECRET; do
+for var in POSTGRES_PASSWORD REDIS_PASSWORD OTP_HMAC_SECRET JWT_SECRET JWT_REFRESH_SECRET; do
   if [ -z "${!var:-}" ]; then
     MISSING_VARS+=("$var")
   fi
@@ -109,7 +122,7 @@ if [ "${#MISSING_VARS[@]}" -gt 0 ]; then
   error "Missing required non-empty variable(s) in $ROOT/.env: ${MISSING_VARS[*]}"
 fi
 
-# Ensure LAN development origins are allowed by API CORS when using Wi-Fi without USB
+# Ensure LAN development origins & Web Socket.IO URL work over Wi-Fi without USB
 if [ "$LAN_IP" != "localhost" ]; then
   BASE_CORS="${CORS_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:3002}"
   for origin in "http://$LAN_IP:3000" "http://$LAN_IP:3002"; do
@@ -119,12 +132,13 @@ if [ "$LAN_IP" != "localhost" ]; then
     esac
   done
   export CORS_ORIGINS="$BASE_CORS"
+  export NEXT_PUBLIC_API_URL="${NEXT_PUBLIC_API_URL:-http://$LAN_IP:3000}"
+  export NEXT_PUBLIC_SOCKET_URL="${NEXT_PUBLIC_SOCKET_URL:-http://$LAN_IP:3000}"
 fi
+export ALLOW_INSECURE_COOKIES="${ALLOW_INSECURE_COOKIES:-true}"
 
 # ── 1. Docker Compose Stack ────────────────────────────────
-info "Starting Docker services (API · Web · AI · DB · Redis · MinIO · Observability · Valhalla)…"
-
-COMPOSE_CMD=(docker compose -f "$ROOT/docker-compose.yml" -f "$ROOT/docker-compose.dev.yml")
+info "Starting Docker services (API · Web · AI · Postgres/PostGIS · Redis · Valhalla · MinIO · Observability)…"
 
 if [ "$NO_BUILD" = false ]; then
   "${COMPOSE_CMD[@]}" up -d --build
@@ -132,27 +146,40 @@ else
   "${COMPOSE_CMD[@]}" up -d
 fi
 
-success "Docker stack started."
+success "Docker containers started."
 
-# ── 2. Wait for API health ──────────────────────────────────
-info "Waiting for API to be healthy…"
-MAX_WAIT=60
-WAITED=0
-until curl -sf "http://localhost:3000/health" >/dev/null 2>&1; do
-  sleep 2
-  WAITED=$((WAITED + 2))
-  if [ "$WAITED" -ge "$MAX_WAIT" ]; then
-    break
-  fi
-done
+# ── 2. Wait for API + Web readiness ────────────────────────
+wait_http() {
+  local name="$1"
+  local url="$2"
+  local max_wait="${3:-60}"
+  local waited=0
 
-if curl -sf "http://localhost:3000/health" >/dev/null 2>&1; then
-  success "API healthy."
+  until curl -sf "$url" >/dev/null 2>&1; do
+    sleep 2
+    waited=$((waited + 2))
+    if [ "$waited" -ge "$max_wait" ]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+info "Waiting for API readiness (Postgres/PostGIS + Redis + Prisma migrations)…"
+if wait_http "API" "http://127.0.0.1:3000/health/ready" 75; then
+  success "API ready (Postgres & Redis healthy)."
 else
-  warn "API not healthy after ${MAX_WAIT}s. Check logs with: docker compose logs --tail=50 api"
+  warn "API not ready after 75s. Check logs with: ${COMPOSE_CMD[*]} logs --tail=60 api"
 fi
 
-# ── 3. USB ADB Reverse Tunnel (if phone attached) ──────────
+info "Waiting for Web Portal readiness (Next.js)…"
+if wait_http "Web" "http://127.0.0.1:3002/api/health" 45; then
+  success "Web Portal ready."
+else
+  warn "Web Portal not ready after 45s. Check logs with: ${COMPOSE_CMD[*]} logs --tail=40 web"
+fi
+
+# ── 3. USB ADB Reverse Tunnel (only if phone attached) ─────
 ADB_BIN=""
 if command -v adb >/dev/null 2>&1; then
   ADB_BIN="$(command -v adb)"
@@ -176,22 +203,24 @@ if [ -n "$ADB_BIN" ]; then
 fi
 
 # ── 4. Expo Mobile Dev Server ───────────────────────────────
-# Prefer Wi-Fi LAN URL whenever LAN_IP is detected so the phone does NOT depend on a USB cable.
+# Prefer Wi-Fi LAN URL whenever LAN_IP is detected so the phone works without a USB cable.
 # Pass NOCTOWL_USE_USB_API=true only when explicitly testing over ADB USB loopback (127.0.0.1).
 MOBILE_API_URL="http://$LAN_IP:3000"
 if [ "${NOCTOWL_USE_USB_API:-false}" = "true" ] && [ "$USB_TUNNEL_ACTIVE" = true ]; then
   MOBILE_API_URL="http://127.0.0.1:3000"
 fi
 
+if [ -d "$ROOT/apps/mobile" ]; then
+  cat > "$ROOT/apps/mobile/.env.local" <<EOF
+EXPO_PUBLIC_API_URL=$MOBILE_API_URL
+EXPO_PUBLIC_SOCKET_URL=$MOBILE_API_URL
+EOF
+fi
+
 if [ "$NO_MOBILE" = false ]; then
   if command -v npx >/dev/null 2>&1; then
     info "Starting Expo mobile dev server (API → $MOBILE_API_URL)…"
     cd "$ROOT/apps/mobile"
-
-    cat > "$ROOT/apps/mobile/.env.local" <<EOF
-EXPO_PUBLIC_API_URL=$MOBILE_API_URL
-EXPO_PUBLIC_SOCKET_URL=$MOBILE_API_URL
-EOF
 
     EXPO_NO_TELEMETRY=1 \
     EXPO_PUBLIC_API_URL="$MOBILE_API_URL" \
@@ -209,27 +238,31 @@ fi
 
 # ── 5. Summary ─────────────────────────────────────────────
 echo ""
-echo -e "${BOLD}╔══════════════════════════════════════════════╗${RESET}"
-echo -e "${BOLD}║            🚀  Services Running              ║${RESET}"
-echo -e "${BOLD}╠══════════════════════════════════════════════╣${RESET}"
-echo -e "║  API (NestJS)    →  http://localhost:3000      ║"
-echo -e "║  API Docs        →  http://localhost:3000/api-docs"
-echo -e "║  Web (Next.js)   →  http://localhost:3002      ║"
-echo -e "║  AI Service      →  http://localhost:8000      ║"
-echo -e "║  Grafana         →  http://localhost:3001      ║"
-echo -e "║  Prometheus      →  http://localhost:9090      ║"
-echo -e "║  MinIO Console   →  http://localhost:9001      ║"
-echo -e "║  Valhalla        →  http://localhost:8002      ║"
-echo -e "║  Dev OTP Logs    →  docker logs -f noctowl-dev-sms"
-echo -e "╠══════════════════════════════════════════════╣"
-echo -e "║  LAN IP          →  ${BOLD}$LAN_IP${RESET}"
-echo -e "║  Mobile API URL  →  $MOBILE_API_URL"
-echo -e "${BOLD}╚══════════════════════════════════════════════╝${RESET}"
+echo -e "${BOLD}╔══════════════════════════════════════════════════════╗${RESET}"
+echo -e "${BOLD}║                🚀  Services Running                  ║${RESET}"
+echo -e "${BOLD}╠══════════════════════════════════════════════════════╣${RESET}"
+echo -e "║  API (NestJS)      →  http://localhost:3000"
+echo -e "║  API Docs          →  http://localhost:3000/api-docs"
+echo -e "║  Guardian Portal   →  http://localhost:3002/guardian"
+if [ "$LAN_IP" != "localhost" ]; then
+echo -e "║  Guardian LAN URL  →  http://$LAN_IP:3002/guardian"
+fi
+echo -e "║  Web Admin/Planner →  http://localhost:3002"
+echo -e "║  AI Risk Service   →  http://localhost:8000"
+echo -e "║  Valhalla Routing  →  http://localhost:8002"
+echo -e "║  Grafana           →  http://localhost:3001"
+echo -e "║  Prometheus        →  http://localhost:9090"
+echo -e "║  MinIO Console     →  http://localhost:9001"
+echo -e "║  Dev OTP Logs      →  docker logs -f noctowl-dev-sms"
+echo -e "╠══════════════════════════════════════════════════════╣"
+echo -e "║  LAN IP            →  ${BOLD}$LAN_IP${RESET}"
+echo -e "║  Mobile API URL    →  $MOBILE_API_URL"
+echo -e "${BOLD}╚══════════════════════════════════════════════════════╝${RESET}"
 echo ""
 if [ -n "$EXPO_PID" ]; then
   echo -e "${YELLOW}Press Ctrl+C to stop the Expo server.${RESET}"
 fi
-echo -e "${YELLOW}To stop Docker: docker compose down${RESET}"
+echo -e "${YELLOW}To stop Docker: ./start.sh --down${RESET}"
 echo ""
 
 # ── 6. Keep alive (wait for Expo or Ctrl-C) ────────────────

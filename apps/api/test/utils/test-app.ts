@@ -24,6 +24,7 @@ import {
 } from '../../src/redis/redis.service';
 import { GUARDIAN_ESCALATION_QUEUE } from '../../src/escalation/escalation.processor';
 import { ROLE_SAFETY_TIMERS_QUEUE } from '../../src/role-modules/role-safety-timers.processor';
+import { EMERGENCY_CONFIRMATION_QUEUE } from '../../src/safety/emergency-event.service';
 import { INACTIVITY_QUEUE } from '../../src/tracking/inactivity.processor';
 import {
   VALHALLA_CLIENT,
@@ -482,6 +483,8 @@ export async function getTestApp(): Promise<INestApplication> {
         .overrideProvider(getQueueToken(INACTIVITY_QUEUE))
         .useValue(genericQueueMock)
         .overrideProvider(getQueueToken(ROLE_SAFETY_TIMERS_QUEUE))
+        .useValue(genericQueueMock)
+        .overrideProvider(getQueueToken(EMERGENCY_CONFIRMATION_QUEUE))
         .useValue(genericQueueMock);
     }
 

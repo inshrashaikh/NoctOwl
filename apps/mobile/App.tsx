@@ -5,8 +5,11 @@ import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { getProfile } from './src/api/users';
+import { EmergencyConfirmationOverlay } from './src/components/safety/EmergencyConfirmationOverlay';
 import { socketClient } from './src/realtime/socketClient';
+import { accidentDetectorService } from './src/sensors/accidentDetector';
 import { ContactsScreen } from './src/screens/ContactsScreen';
+import { DriverSafetyScreen } from './src/screens/DriverSafetyScreen';
 import { GuardiansScreen } from './src/screens/GuardiansScreen';
 import { LiveMapScreen } from './src/screens/LiveMapScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
@@ -18,6 +21,7 @@ import type { RoleModuleKey } from './src/theme/noctowlTheme';
 import { TripDetailScreen } from './src/screens/TripDetailScreen';
 import { TripListScreen } from './src/screens/TripListScreen';
 import { useAuthStore } from './src/store/authStore';
+import { useEmergencyStore } from './src/store/emergencyStore';
 import { useMapSettingsStore } from './src/store/mapSettingsStore';
 import { startSyncScheduler } from './src/sync/syncScheduler';
 import { LIGHT_UI_THEME } from './src/theme/noctowlTheme';
@@ -35,6 +39,7 @@ export type RootStackParamList = {
     | { initialLat?: number; initialLon?: number; focusLayer?: string }
     | undefined;
   RoleDashboard: { moduleKey?: RoleModuleKey } | undefined;
+  DriverSafety: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -57,12 +62,14 @@ export default function App(): React.JSX.Element {
 
   useEffect(() => {
     if (!accessToken) {
+      accidentDetectorService.stop();
       socketClient.disconnect();
       return;
     }
 
     socketClient.connect(accessToken);
     const stopScheduler = startSyncScheduler();
+    void useEmergencyStore.getState().loadDriverProfile();
 
     void getProfile()
       .then((profile) =>
@@ -77,6 +84,7 @@ export default function App(): React.JSX.Element {
 
     return () => {
       stopScheduler();
+      accidentDetectorService.stop();
       socketClient.disconnect();
     };
   }, [accessToken, setProfileMeta]);
@@ -165,6 +173,11 @@ export default function App(): React.JSX.Element {
                 component={RoleDashboardScreen}
                 options={{ title: 'Role Safety Workspace' }}
               />
+              <Stack.Screen
+                name="DriverSafety"
+                component={DriverSafetyScreen}
+                options={{ title: 'Driver Safety Mode' }}
+              />
             </>
           )
         ) : (
@@ -176,6 +189,7 @@ export default function App(): React.JSX.Element {
         )}
         </Stack.Navigator>
       </NavigationContainer>
+      <EmergencyConfirmationOverlay />
     </SafeAreaProvider>
   );
 }

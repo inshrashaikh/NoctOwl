@@ -16,6 +16,7 @@ import {
   SavedPlaceCategory,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TrackingGateway } from '../realtime/tracking.gateway';
 import { CollectiveRouteService } from '../routing/collective-route.service';
 import { CreateContactDto } from './dto/create-contact.dto';
 import { CreateGuardianDto } from './dto/create-guardian.dto';
@@ -80,6 +81,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly collectiveRouteService?: CollectiveRouteService,
+    @Optional() private readonly trackingGateway?: TrackingGateway,
   ) {}
 
   async getProfile(userId: string) {
@@ -614,7 +616,7 @@ export class UsersService {
       ? new Date(Date.now() + dto.expiresInMinutes * 60_000)
       : null;
 
-    return this.prisma.tripShare.upsert({
+    const share = await this.prisma.tripShare.upsert({
       where: {
         tripId_guardianContactId: {
           tripId,
@@ -635,6 +637,22 @@ export class UsersService {
         expiresAt,
       },
     });
+
+    if (
+      guardian.guardianUserId &&
+      guardian.status === GuardianInviteStatus.ACCEPTED
+    ) {
+      this.trackingGateway?.broadcastGuardianShareUpdated(
+        [guardian.guardianUserId],
+        {
+          tripId,
+          ownerUserId: userId,
+          active: true,
+        },
+      );
+    }
+
+    return share;
   }
 
   async revokeTripShare(
@@ -659,10 +677,27 @@ export class UsersService {
       throw new NotFoundException('Trip share not found');
     }
 
-    return this.prisma.tripShare.update({
+    const updated = await this.prisma.tripShare.update({
       where: { id: share.id },
       data: { active: false },
     });
+
+    if (share.guardianUserId) {
+      await this.trackingGateway?.revokeGuardianAccessFromTrip(
+        share.guardianUserId,
+        tripId,
+      );
+      this.trackingGateway?.broadcastGuardianShareUpdated(
+        [share.guardianUserId],
+        {
+          tripId,
+          ownerUserId: userId,
+          active: false,
+        },
+      );
+    }
+
+    return updated;
   }
 
   async listSharedTripsForGuardian(guardianUserId: string) {
@@ -793,9 +828,22 @@ export class UsersService {
       throw new ForbiddenException('You do not own this guardian contact');
     }
 
-    return this.prisma.guardianContact.delete({
+    const deleted = await this.prisma.guardianContact.delete({
       where: { id: guardianId },
     });
+
+    if (guardian.guardianUserId) {
+      await this.trackingGateway?.revokeGuardianAccessFromTrip(
+        guardian.guardianUserId,
+      );
+      this.trackingGateway?.broadcastPairingEvent(
+        [guardian.guardianUserId],
+        'guardian:link_revoked',
+        { ownerUserId: userId, guardianContactId: guardianId },
+      );
+    }
+
+    return deleted;
   }
 
   async updateEscalationConfig(userId: string, dto: EscalationConfigDto) {

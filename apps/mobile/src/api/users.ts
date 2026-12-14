@@ -24,6 +24,7 @@ export interface GuardianItem {
   relation?: string;
   priority: number;
   status?: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'REVOKED';
+  guardianUserId?: string | null;
   createdAt: string;
 }
 

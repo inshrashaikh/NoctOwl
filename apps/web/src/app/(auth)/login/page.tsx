@@ -66,6 +66,8 @@ export default function AdminLoginPage() {
         router.replace("/onboarding");
       } else if (user.role === "ADMIN") {
         router.replace("/dashboard");
+      } else if (user.roles?.includes("GUARDIAN")) {
+        router.replace("/guardian");
       } else {
         router.replace("/navigate");
       }
@@ -87,7 +89,8 @@ export default function AdminLoginPage() {
             NoctOwl Sign In
           </CardTitle>
           <CardDescription className="text-slate-400">
-            Sign in with your administrator phone number and OTP.
+            Sign in with your phone number and OTP (Guardians, Members, Drivers,
+            or Admins).
           </CardDescription>
         </CardHeader>
 

@@ -142,7 +142,7 @@ function OnboardingForm({ user }: { user?: CurrentUser }) {
 
       await queryClient.invalidateQueries({ queryKey: adminKeys.authUser() });
       setMessage("Profile & roles saved.");
-      router.replace("/navigate");
+      router.replace(activeRole === "GUARDIAN" ? "/guardian" : "/navigate");
     } catch (err) {
       setMessage(
         err instanceof Error ? err.message : "Failed to save onboarding.",
@@ -170,6 +170,31 @@ function OnboardingForm({ user }: { user?: CurrentUser }) {
           </Badge>
         )}
       </div>
+
+      <Card className="border-blue-200 bg-blue-50/70">
+        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-semibold text-slate-900">
+              Signing in as a Family Guardian?
+            </p>
+            <p className="text-xs text-slate-600">
+              Select the Guardian preset to proceed straight to the Guardian Live
+              Portal &amp; Pairing Code input.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="border-blue-300 bg-white text-blue-700 hover:bg-blue-50"
+            onClick={() => {
+              setSelectedRoles(["GUARDIAN"]);
+              setActiveRole("GUARDIAN");
+            }}
+          >
+            Select Guardian Role
+          </Button>
+        </CardContent>
+      </Card>
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <Card>

@@ -33,6 +33,12 @@ import {
   SafetyZoneFeatureDto,
 } from '../api/nightIntelligence';
 import {
+  getLocationSharingStatus,
+  revokeTripShareApi,
+  shareTripWithGuardianApi,
+} from '../api/safety';
+import { useEmergencyStore } from '../store/emergencyStore';
+import {
   calculateSafeRoute,
   getTrip,
   getTripMarkers,
@@ -189,6 +195,9 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
   const [showLayersSheet, setShowLayersSheet] = useState<boolean>(false);
   const [showGuardianModal, setShowGuardianModal] = useState<boolean>(false);
   const [guardians, setGuardians] = useState<GuardianItem[]>([]);
+  const [sharedGuardianIds, setSharedGuardianIds] = useState<
+    Record<string, boolean>
+  >({});
 
   // Mutable refs preventing duplicate GPS subscriptions & effect restarts
   const lastGpsFixAtRef = useRef<number | null>(null);
@@ -308,8 +317,20 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
       }
     };
     void loadMapData();
-    void listGuardians()
-      .then(setGuardians)
+    void Promise.all([
+      listGuardians(),
+      getLocationSharingStatus().catch(() => null),
+    ])
+      .then(([gList, status]) => {
+        setGuardians(gList);
+        if (status?.sharingActive && status.activeTripId === tripId) {
+          const map: Record<string, boolean> = {};
+          for (const sg of status.sharedGuardians) {
+            map[sg.guardianContactId] = true;
+          }
+          setSharedGuardianIds(map);
+        }
+      })
       .catch(() => undefined);
   }, [tripId, setTrail, setSafeZones, applyRouteData]);
 
@@ -467,6 +488,32 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
   useEffect(() => {
     voiceGuidanceRef.current.setMuted(!voiceGuidanceEnabled || isCompletedTrip);
   }, [voiceGuidanceEnabled, isCompletedTrip]);
+
+  // Subscribe to real-time trip room & route-deviation confirmation alerts while active
+  useEffect(() => {
+    if (isCompletedTrip) return;
+    socketClient.joinTrip(tripId);
+    const unsubDeviation = socketClient.onDeviation((payload) => {
+      if (
+        payload.emergencyEventId ||
+        payload.state === 'AWAITING_CONFIRMATION' ||
+        payload.distanceMeters >= 500
+      ) {
+        void useEmergencyStore.getState().triggerDeviationConfirmation({
+          tripId,
+          distanceMeters: payload.distanceMeters,
+          lat: payload.lat ?? null,
+          lon: payload.lon ?? null,
+          serverEventId: payload.emergencyEventId ?? null,
+          confirmationDeadlineAt: payload.confirmationDeadlineAt ?? null,
+        });
+      }
+    });
+    return () => {
+      unsubDeviation();
+      socketClient.leaveTrip(tripId);
+    };
+  }, [tripId, isCompletedTrip]);
 
   const activeUserPoint = useMemo(() => {
     if (deviceCoords) {
@@ -1848,17 +1895,30 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
                 style={[
                   styles.ctrlBtn,
                   {
-                    backgroundColor: overlayTheme.bgCardElevated,
-                    borderColor: overlayTheme.borderStrong,
+                    backgroundColor: Object.values(sharedGuardianIds).some(Boolean)
+                      ? '#ECFDF5'
+                      : overlayTheme.bgCardElevated,
+                    borderColor: Object.values(sharedGuardianIds).some(Boolean)
+                      ? overlayTheme.emerald
+                      : overlayTheme.borderStrong,
                   },
                 ]}
                 onPress={() => setShowGuardianModal(true)}
               >
                 <Text
-                  style={[styles.ctrlBtnText, { color: overlayTheme.textPrimary }]}
+                  style={[
+                    styles.ctrlBtnText,
+                    {
+                      color: Object.values(sharedGuardianIds).some(Boolean)
+                        ? overlayTheme.emerald
+                        : overlayTheme.textPrimary,
+                    },
+                  ]}
                   numberOfLines={1}
                 >
-                  Trusted
+                  {Object.values(sharedGuardianIds).some(Boolean)
+                    ? 'Sharing ✓'
+                    : 'Trusted'}
                 </Text>
               </Pressable>
 
@@ -1994,9 +2054,55 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
                         { color: overlayTheme.textMuted },
                       ]}
                     >
-                      {g.phone}
+                      {g.phone} · {g.status}
                     </Text>
                   </View>
+                  {g.status === 'ACCEPTED' && (
+                    <Pressable
+                      style={[
+                        styles.guardianActionBtn,
+                        {
+                          backgroundColor: sharedGuardianIds[g.id]
+                            ? overlayTheme.amber
+                            : overlayTheme.bgSurface,
+                          borderWidth: 1,
+                          borderColor: overlayTheme.borderStrong,
+                        },
+                      ]}
+                      onPress={() => {
+                        const currentlyShared = Boolean(sharedGuardianIds[g.id]);
+                        void (currentlyShared
+                          ? revokeTripShareApi(tripId, g.id)
+                          : shareTripWithGuardianApi(tripId, g.id, 180)
+                        )
+                          .then(() => {
+                            setSharedGuardianIds((prev) => ({
+                              ...prev,
+                              [g.id]: !currentlyShared,
+                            }));
+                          })
+                          .catch(() => {
+                            Alert.alert(
+                              'Share Failed',
+                              'Could not update guardian trip share right now.',
+                            );
+                          });
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.ctrlBtnText,
+                          {
+                            color: sharedGuardianIds[g.id]
+                              ? '#FFFFFF'
+                              : overlayTheme.textPrimary,
+                          },
+                        ]}
+                      >
+                        {sharedGuardianIds[g.id] ? 'Stop' : 'Share'}
+                      </Text>
+                    </Pressable>
+                  )}
                   <Pressable
                     style={[
                       styles.guardianActionBtn,

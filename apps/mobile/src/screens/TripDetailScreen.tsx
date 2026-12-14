@@ -31,6 +31,10 @@ import {
   searchNightMapPlaces,
 } from '../api/nightIntelligence';
 import {
+  getLocationSharingStatus,
+  startLocationSharingSession,
+} from '../api/safety';
+import {
   calculateSafeRoute,
   geocodeAddress,
   GeocodeResult,
@@ -225,6 +229,17 @@ export function TripDetailScreen({
   const [nearbySafeHavens, setNearbySafeHavens] = useState<SafeHavenItemDto[]>(
     [],
   );
+  const [acceptedGuardianCount, setAcceptedGuardianCount] = useState<number>(0);
+  const [shareOnStart, setShareOnStart] = useState<boolean>(true);
+
+  useEffect(() => {
+    void getLocationSharingStatus()
+      .then((s) => {
+        setAcceptedGuardianCount(s.acceptedGuardianCount);
+        setShareOnStart(s.autoShareTrips || s.acceptedGuardianCount > 0);
+      })
+      .catch(() => undefined);
+  }, []);
 
   // Intelligence overlay & sheets
   const [intelligence, setIntelligence] =
@@ -902,6 +917,12 @@ export function TripDetailScreen({
           : await updateTripStatus(tripId, 'ACTIVE');
       setTrip(updated);
       setActiveTrip(updated);
+      if (shareOnStart && acceptedGuardianCount > 0) {
+        await startLocationSharingSession({
+          tripId,
+          durationMinutes: 180,
+        }).catch(() => undefined);
+      }
       socketClient.joinTrip(tripId);
       await startTripTracking(tripId);
       navigation.navigate('LiveMap', { tripId });
@@ -1944,16 +1965,30 @@ export function TripDetailScreen({
             ) : (
               <>
                 {trip.status === 'PLANNED' || trip.status === 'ACTIVE' ? (
-                  <Pressable
-                    style={styles.startButton}
-                    onPress={() => void handleStartNavigation()}
-                  >
-                    <Text style={styles.buttonText}>
-                      {trip.status === 'ACTIVE'
-                        ? 'Resume Live Navigation'
-                        : 'Start Navigation'}
-                    </Text>
-                  </Pressable>
+                  <>
+                    {acceptedGuardianCount > 0 && (
+                      <Pressable
+                        style={styles.guardianShareToggle}
+                        onPress={() => setShareOnStart((prev) => !prev)}
+                      >
+                        <Text style={styles.guardianShareToggleText}>
+                          {shareOnStart
+                            ? `Sharing with ${acceptedGuardianCount} Guardian(s) on Start ✓`
+                            : 'Tap to Share Navigation with Guardians'}
+                        </Text>
+                      </Pressable>
+                    )}
+                    <Pressable
+                      style={styles.startButton}
+                      onPress={() => void handleStartNavigation()}
+                    >
+                      <Text style={styles.buttonText}>
+                        {trip.status === 'ACTIVE'
+                          ? 'Resume Live Navigation'
+                          : 'Start Navigation'}
+                      </Text>
+                    </Pressable>
+                  </>
                 ) : null}
 
                 {trip.status === 'ACTIVE' ? (
@@ -2870,6 +2905,20 @@ const styles = StyleSheet.create({
     color: LIGHT_UI_THEME.textPrimary,
     fontWeight: '700',
     fontSize: 14,
+  },
+  guardianShareToggle: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+  },
+  guardianShareToggleText: {
+    color: '#047857',
+    fontWeight: '700',
+    fontSize: 13,
   },
   botButton: {
     backgroundColor: LIGHT_UI_THEME.accentPrimarySoft,

@@ -152,8 +152,57 @@ describe('DeviationMonitorService', () => {
     await service.check('trip-1', 19.97, 75.47, 'user-1');
     expect(escalationService.escalate).toHaveBeenCalledTimes(1);
 
-    // Point 4 (deviated - 4th consecutive, but already triggered within 30m)
+    // Point 4 (deviated - 4th consecutive, but already triggered within cooldown)
     await service.check('trip-1', 19.98, 75.48, 'user-1');
     expect(escalationService.escalate).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores poor-accuracy GPS spikes (> 75m) so weak signal does not cause false alerts', async () => {
+    const result = await service.check('trip-1', 19.95, 75.45, 'user-1', 120);
+    expect(result.distanceMeters).toBe(0);
+    expect(result.escalated).toBe(false);
+    expect(prisma.routeCache.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('delegates to unified EmergencyEventService when wired (AWAITING_CONFIRMATION flow)', async () => {
+    const reportDetectedEvent = jest.fn().mockResolvedValue({
+      id: 'ev-dev-1',
+      state: 'AWAITING_CONFIRMATION',
+      confirmationDeadlineAt: new Date('2026-12-10T19:00:00Z'),
+    });
+    const moduleWithEmergency = await Test.createTestingModule({
+      providers: [
+        DeviationMonitorService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: RedisService, useValue: redis },
+        { provide: TrackingGateway, useValue: trackingGateway },
+        { provide: GuardianEscalationService, useValue: escalationService },
+        {
+          provide: require('../safety/emergency-event.service')
+            .EmergencyEventService,
+          useValue: { reportDetectedEvent },
+        },
+      ],
+    }).compile();
+
+    const wiredService = moduleWithEmergency.get(DeviationMonitorService);
+    prisma.routeCache.findUnique.mockResolvedValue({
+      tripId: 'trip-1',
+      routeData: { trip: { legs: [{ shape: '_p~iF~ps|U_ulLnnqC_mqNvxq`@' }] } },
+    });
+    await redis.lpush('deviation:trip-1', '700', '710');
+
+    const res = await wiredService.check('trip-1', 19.95, 75.45, 'user-1', 12);
+    expect(res.emergencyEventId).toBe('ev-dev-1');
+    expect(res.state).toBe('AWAITING_CONFIRMATION');
+    expect(reportDetectedEvent).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        source: 'ROUTE_DEVIATION',
+        tripId: 'trip-1',
+        countdownSeconds: 45,
+      }),
+    );
+    expect(escalationService.escalate).not.toHaveBeenCalled();
   });
 });

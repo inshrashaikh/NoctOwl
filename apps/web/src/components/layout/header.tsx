@@ -7,6 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 function resolveTitle(pathname: string): string {
+  if (pathname.startsWith("/guardian")) return "Guardian Live Portal";
+  if (pathname.startsWith("/navigate")) return "Night Navigation";
+  if (pathname.startsWith("/onboarding")) return "Roles & Profile";
   if (pathname.startsWith("/users/")) return "User Detail";
   if (pathname.startsWith("/users")) return "User Management";
   if (pathname.startsWith("/trips/")) return "Trip Inspection";

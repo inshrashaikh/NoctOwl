@@ -103,6 +103,7 @@ export class TrackingService {
         location.lat,
         location.lon,
         userId,
+        location.accuracy ?? undefined,
       );
     } catch (err) {
       this.logger.warn(`Deviation monitor check failed: ${err}`);

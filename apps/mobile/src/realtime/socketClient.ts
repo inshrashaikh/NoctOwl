@@ -210,11 +210,50 @@ class TrackingSocketClient {
     return this.socket;
   }
 
-  onDeviation(callback: (data: { distanceMeters: number }) => void): () => void {
+  onDeviation(
+    callback: (data: {
+      tripId?: string;
+      distanceMeters: number;
+      emergencyEventId?: string;
+      state?: string;
+      confirmationDeadlineAt?: string | null;
+      lat?: number;
+      lon?: number;
+    }) => void,
+  ): () => void {
     if (!this.socket) return () => {};
     this.socket.on('trip:deviation', callback);
     return () => {
       this.socket?.off('trip:deviation', callback);
+    };
+  }
+
+  onPairingRequested(
+    callback: (data: {
+      requestId: string;
+      guardianLabel?: string | null;
+      relationship?: string | null;
+      claimedAt?: string | null;
+    }) => void,
+  ): () => void {
+    if (!this.socket) return () => {};
+    this.socket.on('pairing:requested', callback);
+    return () => {
+      this.socket?.off('pairing:requested', callback);
+    };
+  }
+
+  onPairingResponded(
+    callback: (data: {
+      requestId: string;
+      approved?: boolean;
+      status?: string;
+    }) => void,
+  ): () => void {
+    if (!this.socket) return () => {};
+    this.socket.on('pairing:responded', callback);
+    return () => {
+      this.socket?.off('pairing:responded', callback);
     };
   }
 

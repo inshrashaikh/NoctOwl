@@ -9,6 +9,7 @@ import {
   MapPin,
   PanelLeftClose,
   PanelLeftOpen,
+  ShieldAlert,
   ShieldCheck,
   UserCheck,
   Users,
@@ -19,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import type { Role } from "@/types/admin";
 
 const COMMON_NAV_ITEMS = [
+  { href: "/guardian", label: "Guardian Portal", icon: ShieldAlert },
   { href: "/navigate", label: "Night Navigation", icon: Compass },
   { href: "/onboarding", label: "Roles & Profile", icon: UserCheck },
 ] as const;
@@ -55,7 +57,7 @@ export function Sidebar({
     <div className="flex h-full flex-col bg-slate-950 text-slate-100">
       <div className="flex h-14 items-center justify-between border-b border-slate-800 px-4">
         <Link
-          href="/dashboard"
+          href={role === "ADMIN" ? "/dashboard" : "/guardian"}
           className="flex items-center gap-2.5 font-semibold tracking-tight text-white"
           onClick={onCloseMobile}
         >

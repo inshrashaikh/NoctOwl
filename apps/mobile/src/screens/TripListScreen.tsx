@@ -22,8 +22,16 @@ import {
   probeAndSwitchReachableApiUrl,
   USB_LOCAL_API_URL,
 } from '../api/client';
+import {
+  getLocationSharingStatus,
+  LocationSharingStatusDto,
+} from '../api/safety';
 import { createTrip, listTrips, triggerEmergency } from '../api/trips';
 import { openDialer } from '../bot/safetyActions';
+import {
+  startStandaloneLocationSharing,
+  stopStandaloneLocationSharing,
+} from '../location/trackingService';
 import { MenuHamburgerIcon } from '../components/icons/NavIcons';
 import {
   AppDrawer,
@@ -77,6 +85,9 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
   const [serverCheckStatus, setServerCheckStatus] = useState<string | null>(
     null,
   );
+  const [sharingStatus, setSharingStatus] =
+    useState<LocationSharingStatusDto | null>(null);
+  const [sharingBusy, setSharingBusy] = useState(false);
 
   useEffect(() => {
     setServerInput(apiBaseUrl);
@@ -138,8 +149,14 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
   const loadTrips = useCallback(async () => {
     setRefreshing(true);
     try {
-      const data = await listTrips();
+      const [data, shareState] = await Promise.all([
+        listTrips(),
+        getLocationSharingStatus().catch(() => null),
+      ]);
       setTrips(data);
+      if (shareState) {
+        setSharingStatus(shareState);
+      }
       setOfflineNotice(null);
     } catch {
       setOfflineNotice(describeConnectivityError(getApiBaseUrl()));
@@ -147,6 +164,29 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
       setRefreshing(false);
     }
   }, [setTrips]);
+
+  const handleToggleQuickShare = useCallback(async () => {
+    setSharingBusy(true);
+    try {
+      if (sharingStatus?.sharingActive) {
+        await stopStandaloneLocationSharing(
+          sharingStatus.activeTripId ?? undefined,
+        );
+      } else {
+        await startStandaloneLocationSharing();
+      }
+      await loadTrips();
+    } catch (err: unknown) {
+      Alert.alert(
+        'Guardian Location Sharing',
+        err instanceof Error
+          ? err.message
+          : 'Connect and approve a guardian first to share live GPS.',
+      );
+    } finally {
+      setSharingBusy(false);
+    }
+  }, [sharingStatus, loadTrips]);
 
   useEffect(() => {
     void loadTrips();
@@ -578,6 +618,64 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
                   onPress={() => navigation.navigate('NightIntelligenceMap')}
                 >
                   <Text style={styles.secondaryButtonText}>Explore Safety Map</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {/* Guardian Connection & Live Location Sharing Card */}
+            <View
+              style={[
+                styles.guardianCard,
+                sharingStatus?.sharingActive && styles.guardianCardActive,
+              ]}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.guardianCardTitle}>
+                  {sharingStatus?.sharingActive
+                    ? 'Live Location Sharing Active'
+                    : (sharingStatus?.acceptedGuardianCount ?? 0) > 0
+                      ? `Guardian Linked (${sharingStatus?.acceptedGuardianCount})`
+                      : 'Connect with a Guardian'}
+                </Text>
+                <Text style={styles.guardianCardSub}>
+                  {sharingStatus?.sharingActive
+                    ? `Sharing GPS with ${sharingStatus.sharedGuardians.map((g) => g.name).join(', ') || 'guardians'}`
+                    : (sharingStatus?.acceptedGuardianCount ?? 0) > 0
+                      ? 'Share live GPS or generate a new pairing code anytime.'
+                      : 'Generate a 10-min pairing code & QR to connect a family guardian.'}
+                </Text>
+              </View>
+
+              <View style={styles.guardianBtnRow}>
+                {(sharingStatus?.acceptedGuardianCount ?? 0) > 0 ? (
+                  <Pressable
+                    style={[
+                      styles.guardianActionPill,
+                      sharingStatus?.sharingActive && {
+                        backgroundColor: LIGHT_UI_THEME.accentDanger,
+                      },
+                    ]}
+                    disabled={sharingBusy}
+                    onPress={() => void handleToggleQuickShare()}
+                  >
+                    <Text style={styles.guardianActionText}>
+                      {sharingBusy
+                        ? '...'
+                        : sharingStatus?.sharingActive
+                          ? 'Stop Share'
+                          : 'Share GPS'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  style={styles.guardianManagePill}
+                  onPress={() => navigation.navigate('Guardians')}
+                >
+                  <Text style={styles.guardianManageText}>
+                    {(sharingStatus?.acceptedGuardianCount ?? 0) > 0
+                      ? 'Code / Manage'
+                      : 'Pairing Code'}
+                  </Text>
                 </Pressable>
               </View>
             </View>
@@ -1054,5 +1152,61 @@ const styles = StyleSheet.create({
   serverStatusText: {
     color: LIGHT_UI_THEME.textMuted,
     fontSize: 12,
+  },
+  guardianCard: {
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderColor: LIGHT_UI_THEME.borderSubtle,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 13,
+    gap: 10,
+  },
+  guardianCardActive: {
+    backgroundColor: '#ECFDF5',
+    borderColor: LIGHT_UI_THEME.accentSafety,
+  },
+  guardianCardTitle: {
+    color: LIGHT_UI_THEME.textPrimary,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  guardianCardSub: {
+    color: LIGHT_UI_THEME.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  guardianBtnRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  guardianActionPill: {
+    backgroundColor: LIGHT_UI_THEME.accentSafety,
+    borderRadius: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    minHeight: 38,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  guardianActionText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  guardianManagePill: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    minHeight: 38,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  guardianManageText: {
+    color: LIGHT_UI_THEME.accentPrimary,
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

@@ -15,6 +15,17 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  getLocationSharingStatus,
+  LocationSharingStatusDto,
+  revokeGuardianLink,
+  updateAutoSharePreference,
+} from '../api/safety';
+import { GuardianConnectPanel } from '../components/safety/GuardianConnectPanel';
+import {
+  startStandaloneLocationSharing,
+  stopStandaloneLocationSharing,
+} from '../location/trackingService';
+import {
   createGuardian,
   deleteGuardian,
   getProfile,
@@ -43,14 +54,21 @@ export function GuardiansScreen({}: Props): React.JSX.Element {
   const [callDelay, setCallDelay] = useState<string>('300');
   const [savingConfig, setSavingConfig] = useState<boolean>(false);
 
+  // Location sharing state
+  const [sharingStatus, setSharingStatus] =
+    useState<LocationSharingStatusDto | null>(null);
+  const [togglingShare, setTogglingShare] = useState<boolean>(false);
+
   const loadData = async (): Promise<void> => {
     try {
       setLoading(true);
-      const [list, profile] = await Promise.all([
+      const [list, profile, sharing] = await Promise.all([
         listGuardians(),
         getProfile(),
+        getLocationSharingStatus().catch(() => null),
       ]);
       setGuardians(list);
+      if (sharing) setSharingStatus(sharing);
       if (profile.escalationConfig) {
         setPushEnabled(profile.escalationConfig.push ?? true);
         setSmsEnabled(profile.escalationConfig.sms ?? true);
@@ -109,6 +127,53 @@ export function GuardiansScreen({}: Props): React.JSX.Element {
     }
   };
 
+  const handleRevokeLink = async (guardianId: string): Promise<void> => {
+    try {
+      await revokeGuardianLink(guardianId);
+      await loadData();
+      Alert.alert('Access Revoked', 'Web Portal access & active trip shares revoked immediately.');
+    } catch {
+      Alert.alert('Error', 'Could not revoke guardian access.');
+    }
+  };
+
+  const handleToggleLiveSharing = async (): Promise<void> => {
+    setTogglingShare(true);
+    try {
+      if (sharingStatus?.sharingActive) {
+        await stopStandaloneLocationSharing(
+          sharingStatus.activeTripId ?? undefined,
+        );
+        Alert.alert('Sharing Stopped', 'Live GPS sharing with guardians stopped.');
+      } else {
+        const res = await startStandaloneLocationSharing();
+        Alert.alert(
+          'Live Sharing Started',
+          `Sharing real-time GPS location with ${res.sharedWithCount} guardian(s).`,
+        );
+      }
+      await loadData();
+    } catch (err: unknown) {
+      Alert.alert(
+        'Cannot Update Sharing',
+        err instanceof Error ? err.message : 'Check linked guardians and GPS permission.',
+      );
+    } finally {
+      setTogglingShare(false);
+    }
+  };
+
+  const handleToggleAutoShare = async (next: boolean): Promise<void> => {
+    try {
+      await updateAutoSharePreference(next);
+      setSharingStatus((prev) =>
+        prev ? { ...prev, autoShareTrips: next } : prev,
+      );
+    } catch {
+      Alert.alert('Error', 'Could not save auto-share preference.');
+    }
+  };
+
   const handleSaveConfig = async (): Promise<void> => {
     try {
       setSavingConfig(true);
@@ -144,11 +209,61 @@ export function GuardiansScreen({}: Props): React.JSX.Element {
       keyExtractor={(item) => item.id}
       ListHeaderComponent={
         <View style={styles.headerSection}>
-          <Text style={styles.title}>Guardian Escalation Ladder</Text>
+          <Text style={styles.title}>Guardians &amp; Web Portal Linking</Text>
           <Text style={styles.subtitle}>
-            In emergencies or deviation/inactivity, NoctOwl notifies your guardians
-            sequentially.
+            Generate pairing codes &amp; QR codes, approve connections, control
+            live location sharing, and configure escalation delays.
           </Text>
+
+          <GuardianConnectPanel onChanged={setGuardians} />
+
+          {/* Live Location Sharing Session Control */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Live Location Sharing</Text>
+            <Text style={styles.toggleDesc}>
+              {sharingStatus?.sharingActive
+                ? `Currently sharing live GPS (${sharingStatus.sharedGuardians.map((g) => g.name).join(', ') || 'Guardians'}).`
+                : 'Start an authorized live GPS sharing session with your approved guardians without needing a planned route.'}
+            </Text>
+
+            <View style={styles.toggleRow}>
+              <View style={styles.toggleText}>
+                <Text style={styles.toggleLabel}>
+                  Auto-Share Live Navigation Trips
+                </Text>
+                <Text style={styles.toggleDesc}>
+                  Automatically share active trips when you press Start Navigation
+                </Text>
+              </View>
+              <Switch
+                value={sharingStatus?.autoShareTrips ?? false}
+                onValueChange={(v) => void handleToggleAutoShare(v)}
+                trackColor={{ false: '#CBD5E1', true: LIGHT_UI_THEME.accentPrimary }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+
+            <Pressable
+              style={[
+                styles.addButton,
+                sharingStatus?.sharingActive && {
+                  backgroundColor: LIGHT_UI_THEME.accentDanger,
+                },
+              ]}
+              onPress={() => void handleToggleLiveSharing()}
+              disabled={togglingShare}
+            >
+              {togglingShare ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.addButtonText}>
+                  {sharingStatus?.sharingActive
+                    ? 'Stop Live Location Sharing'
+                    : 'Share Live Location Now'}
+                </Text>
+              )}
+            </Pressable>
+          </View>
 
           {/* Add Guardian Form */}
           <View style={styles.card}>
@@ -191,15 +306,30 @@ export function GuardiansScreen({}: Props): React.JSX.Element {
         <View style={styles.guardianItem}>
           <View style={styles.guardianInfo}>
             <Text style={styles.guardianName}>{item.name}</Text>
-            <Text style={styles.guardianPhone}>{item.phone}</Text>
-            <Text style={styles.guardianPriority}>Priority #{item.priority}</Text>
+            <Text style={styles.guardianPhone}>
+              {item.phone} · {item.status}
+            </Text>
+            <Text style={styles.guardianPriority}>
+              Priority #{item.priority}
+              {item.guardianUserId ? ' · Web Portal Linked' : ''}
+            </Text>
           </View>
-          <Pressable
-            style={styles.deleteButton}
-            onPress={() => void handleDeleteGuardian(item.id)}
-          >
-            <Text style={styles.deleteButtonText}>Remove</Text>
-          </Pressable>
+          <View style={styles.rowActions}>
+            {item.status === 'ACCEPTED' && (
+              <Pressable
+                style={styles.revokeButton}
+                onPress={() => void handleRevokeLink(item.id)}
+              >
+                <Text style={styles.revokeButtonText}>Revoke</Text>
+              </Pressable>
+            )}
+            <Pressable
+              style={styles.deleteButton}
+              onPress={() => void handleDeleteGuardian(item.id)}
+            >
+              <Text style={styles.deleteButtonText}>Remove</Text>
+            </Pressable>
+          </View>
         </View>
       )}
       ListFooterComponent={
@@ -461,5 +591,75 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 14,
+  },
+  pairingCodeBox: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 14,
+    alignItems: 'center',
+    gap: 6,
+  },
+  pairingCodeText: {
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: 2,
+    color: LIGHT_UI_THEME.accentPrimary,
+  },
+  shareCodeBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: LIGHT_UI_THEME.bgSurface,
+    borderWidth: 1,
+    borderColor: LIGHT_UI_THEME.accentPrimary,
+    marginTop: 4,
+  },
+  shareCodeBtnText: {
+    color: LIGHT_UI_THEME.accentPrimary,
+    fontWeight: '700',
+    fontSize: 12,
+  },
+  pendingReqCard: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#F59E0B',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+  },
+  pendingBtnRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  approveReqBtn: {
+    flex: 1,
+    backgroundColor: LIGHT_UI_THEME.accentEmerald,
+    borderRadius: 8,
+    minHeight: 38,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  rowActions: {
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
+  },
+  revokeButton: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    minHeight: 38,
+    justifyContent: 'center',
+    borderRadius: 8,
+  },
+  revokeButtonText: {
+    color: '#B45309',
+    fontWeight: '700',
+    fontSize: 12,
   },
 });

@@ -30,6 +30,7 @@ import { RedisModule } from './redis/redis.module';
 import { RedisService } from './redis/redis.service';
 import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
 import { RoutingModule } from './routing/routing.module';
+import { SafetyModule } from './safety/safety.module';
 import { SyncModule } from './sync/sync.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { TripsModule } from './trips/trips.module';
@@ -79,6 +80,7 @@ import { UsersModule } from './users/users.module';
     GeofencingModule,
     MapsModule,
     RoleModulesModule,
+    SafetyModule,
     SyncModule,
     AdminModule,
   ],

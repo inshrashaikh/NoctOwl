@@ -6,8 +6,14 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { HarshEvent, Trip, TripStatus } from '@prisma/client';
+import {
+  GuardianInviteStatus,
+  HarshEvent,
+  Trip,
+  TripStatus,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TrackingGateway } from '../realtime/tracking.gateway';
 import { CollectiveRouteService } from '../routing/collective-route.service';
 import { InactivityService } from '../tracking/inactivity.service';
 import { CreateTripDto } from './dto/create-trip.dto';
@@ -29,6 +35,7 @@ export class TripsService {
     private readonly prisma: PrismaService,
     private readonly inactivityService: InactivityService,
     @Optional() private readonly collectiveRouteService?: CollectiveRouteService,
+    @Optional() private readonly trackingGateway?: TrackingGateway,
   ) {}
 
   async createTrip(userId: string, dto: CreateTripDto): Promise<Trip> {
@@ -102,6 +109,7 @@ export class TripsService {
 
     if (nextStatus === TripStatus.ACTIVE) {
       await this.inactivityService.scheduleInactivityCheck(tripId, userId);
+      await this.syncGuardianSharesOnTripStart(userId, tripId);
     } else if (
       nextStatus === TripStatus.COMPLETED ||
       nextStatus === TripStatus.CANCELLED
@@ -110,9 +118,127 @@ export class TripsService {
       if (nextStatus === TripStatus.COMPLETED && this.collectiveRouteService) {
         await this.collectiveRouteService.recordCompletedTrip(userId, tripId);
       }
+      await this.syncGuardianSharesOnTripEnd(userId, tripId);
     }
 
     return updated;
+  }
+
+  private async syncGuardianSharesOnTripStart(
+    userId: string,
+    tripId: string,
+  ): Promise<void> {
+    try {
+      const autoConsent = await this.prisma.userConsent?.findUnique({
+        where: {
+          userId_consentType: {
+            userId,
+            consentType: 'GUARDIAN_AUTO_SHARE_TRIPS',
+          },
+        },
+        select: { granted: true },
+      });
+
+      if (autoConsent?.granted) {
+        const acceptedGuardians =
+          (await this.prisma.guardianContact?.findMany({
+            where: {
+              userId,
+              status: GuardianInviteStatus.ACCEPTED,
+            },
+          })) ?? [];
+
+        const expiresAt = new Date(Date.now() + 8 * 60 * 60_000);
+        await Promise.all(
+          acceptedGuardians.map((g) =>
+            this.prisma.tripShare?.upsert({
+              where: {
+                tripId_guardianContactId: {
+                  tripId,
+                  guardianContactId: g.id,
+                },
+              },
+              create: {
+                tripId,
+                ownerUserId: userId,
+                guardianContactId: g.id,
+                guardianUserId: g.guardianUserId,
+                active: true,
+                expiresAt,
+              },
+              update: {
+                guardianUserId: g.guardianUserId,
+                active: true,
+                expiresAt,
+              },
+            }),
+          ),
+        );
+      }
+
+      const activeShares =
+        (await this.prisma.tripShare?.findMany({
+          where: {
+            tripId,
+            active: true,
+            guardianUserId: { not: null },
+          },
+          select: { guardianUserId: true },
+        })) ?? [];
+
+      const guardianUserIds = activeShares
+        .map((s) => s.guardianUserId)
+        .filter((id): id is string => Boolean(id));
+      if (guardianUserIds.length > 0) {
+        this.trackingGateway?.broadcastGuardianShareUpdated(guardianUserIds, {
+          tripId,
+          ownerUserId: userId,
+          active: true,
+        });
+      }
+    } catch (err) {
+      this.logger.warn(`Failed syncing guardian shares on trip start: ${err}`);
+    }
+  }
+
+  private async syncGuardianSharesOnTripEnd(
+    userId: string,
+    tripId: string,
+  ): Promise<void> {
+    try {
+      const activeShares =
+        (await this.prisma.tripShare?.findMany({
+          where: { tripId, active: true },
+          select: { id: true, guardianUserId: true },
+        })) ?? [];
+      if (activeShares.length === 0) return;
+
+      await this.prisma.tripShare?.updateMany({
+        where: { tripId, active: true },
+        data: { active: false },
+      });
+
+      const guardianUserIds = Array.from(
+        new Set(
+          activeShares
+            .map((s) => s.guardianUserId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      );
+      for (const guardianId of guardianUserIds) {
+        await this.trackingGateway?.revokeGuardianAccessFromTrip(
+          guardianId,
+          tripId,
+        );
+        this.trackingGateway?.broadcastGuardianShareUpdated([guardianId], {
+          tripId,
+          ownerUserId: userId,
+          active: false,
+        });
+      }
+    } catch (err) {
+      this.logger.warn(`Failed closing guardian shares on trip end: ${err}`);
+    }
   }
 
   async safeCheck(userId: string, tripId: string) {

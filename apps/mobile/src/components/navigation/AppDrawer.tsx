@@ -41,7 +41,8 @@ interface AppDrawerProps {
       | 'Contacts'
       | 'SafetyBot'
       | 'NightIntelligenceMap'
-      | 'RoleDashboard',
+      | 'RoleDashboard'
+      | 'DriverSafety',
     params?: { moduleKey?: RoleModuleKey },
   ) => void;
   onToggleServerSettings: () => void;
@@ -297,8 +298,16 @@ export function AppDrawer({
             {/* Safety */}
             <SectionHeading label="SAFETY" />
             <DrawerNavItem
+              title="Driver Safety & Accident Guard"
+              subtitle="Multi-sensor crash & escalation mode"
+              icon="shield"
+              accent="#059669"
+              iconBg="#ECFDF5"
+              onPress={() => navigateAndClose('DriverSafety')}
+            />
+            <DrawerNavItem
               title="Trusted Guardians"
-              subtitle="Escalation delays & contacts"
+              subtitle="Web pairing codes, approvals & delays"
               icon="shield"
               accent={LIGHT_UI_THEME.accentDanger}
               iconBg="#FEF2F2"

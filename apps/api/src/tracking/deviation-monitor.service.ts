@@ -1,5 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { EscalationTrigger } from '@prisma/client';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { EmergencyEventSource, EscalationTrigger } from '@prisma/client';
 import { lineString, point, pointToLineDistance } from '@turf/turf';
 import { GuardianEscalationService } from '../escalation/guardian-escalation.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -7,14 +7,19 @@ import { TrackingGateway } from '../realtime/tracking.gateway';
 import { RedisService } from '../redis/redis.service';
 import { decodePolyline } from '../routing/polyline.util';
 import { TrimmedRouteData } from '../routing/routing.service';
+import { EmergencyEventService } from '../safety/emergency-event.service';
 
 export const DEVIATION_THRESHOLD_METERS = 500;
 export const CONSECUTIVE_DEVIATIONS_REQUIRED = 3;
+export const MAX_DEVIATION_ACCURACY_METERS = 75;
 
 export interface DeviationCheckResult {
   distanceMeters: number;
   consecutiveDeviations: number;
   escalated: boolean;
+  emergencyEventId?: string;
+  state?: string;
+  confirmationDeadlineAt?: string | null;
 }
 
 @Injectable()
@@ -26,6 +31,7 @@ export class DeviationMonitorService {
     private readonly redis: RedisService,
     private readonly trackingGateway: TrackingGateway,
     private readonly escalationService: GuardianEscalationService,
+    @Optional() private readonly emergencyEventService?: EmergencyEventService,
   ) {}
 
   async check(
@@ -33,7 +39,18 @@ export class DeviationMonitorService {
     lat: number,
     lon: number,
     userId?: string,
+    accuracyMeters?: number,
   ): Promise<DeviationCheckResult> {
+    if (
+      typeof accuracyMeters === 'number' &&
+      Number.isFinite(accuracyMeters) &&
+      accuracyMeters > MAX_DEVIATION_ACCURACY_METERS
+    ) {
+      this.logger.debug(
+        `Skipping route deviation evaluation for noisy GPS fix (accuracy=${accuracyMeters}m)`,
+      );
+      return { distanceMeters: 0, consecutiveDeviations: 0, escalated: false };
+    }
     const routeCache = await this.prisma.routeCache.findUnique({
       where: { tripId },
     });
@@ -78,6 +95,9 @@ export class DeviationMonitorService {
     }
 
     let escalated = false;
+    let emergencyEventId: string | undefined;
+    let emergencyState: string | undefined;
+    let confirmationDeadlineAt: string | null | undefined;
     let consecutiveCount = 0;
     for (const entry of entries) {
       if (parseFloat(entry) > DEVIATION_THRESHOLD_METERS) {
@@ -92,11 +112,11 @@ export class DeviationMonitorService {
         `Route deviation detected for trip=${tripId} (distance=${distanceMeters}m, consecutive=${consecutiveCount})`,
       );
 
-      // Check Redis key deviation:triggered:{tripId} — if not set, set with TTL 30min
+      // Check Redis key deviation:triggered:{tripId} — if not set, set with TTL 10min
       const triggerKey = `deviation:triggered:${tripId}`;
       let canTrigger = true;
       try {
-        canTrigger = await this.redis.setIfNotExists(triggerKey, '1', 30 * 60);
+        canTrigger = await this.redis.setIfNotExists(triggerKey, '1', 10 * 60);
       } catch (err) {
         this.logger.warn(`Failed to check/set deviation:triggered in Redis: ${err}`);
       }
@@ -113,14 +133,49 @@ export class DeviationMonitorService {
         }
 
         if (targetUserId) {
-          try {
-            await this.escalationService.escalate(
-              targetUserId,
-              tripId,
-              EscalationTrigger.ROUTE_DEVIATION,
-            );
-          } catch (err) {
-            this.logger.error(`Failed to trigger route deviation escalation: ${err}`);
+          if (this.emergencyEventService) {
+            try {
+              const ev = await this.emergencyEventService.reportDetectedEvent(
+                targetUserId,
+                {
+                  source: EmergencyEventSource.ROUTE_DEVIATION,
+                  tripId,
+                  lat,
+                  lon,
+                  accuracyMeters,
+                  confidenceScore: Math.min(
+                    1,
+                    Number((distanceMeters / 800).toFixed(2)),
+                  ),
+                  sensorSummary: {
+                    distanceMeters,
+                    thresholdMeters: DEVIATION_THRESHOLD_METERS,
+                    consecutiveDeviations: consecutiveCount,
+                  },
+                  countdownSeconds: 45,
+                },
+              );
+              emergencyEventId = ev?.id;
+              emergencyState = ev?.state;
+              confirmationDeadlineAt =
+                ev?.confirmationDeadlineAt?.toISOString() ?? null;
+            } catch (err) {
+              this.logger.error(
+                `Failed to create unified route deviation event: ${err}`,
+              );
+            }
+          } else {
+            try {
+              await this.escalationService.escalate(
+                targetUserId,
+                tripId,
+                EscalationTrigger.ROUTE_DEVIATION,
+              );
+            } catch (err) {
+              this.logger.error(
+                `Failed to trigger route deviation escalation: ${err}`,
+              );
+            }
           }
         }
       } else {
@@ -136,12 +191,22 @@ export class DeviationMonitorService {
       lat,
       lon,
       timestamp: new Date(),
+      ...(emergencyEventId ? { emergencyEventId } : {}),
+      ...(emergencyState ? { state: emergencyState } : {}),
+      ...(confirmationDeadlineAt !== undefined
+        ? { confirmationDeadlineAt }
+        : {}),
     });
 
     return {
       distanceMeters,
       consecutiveDeviations: consecutiveCount,
       escalated,
+      ...(emergencyEventId ? { emergencyEventId } : {}),
+      ...(emergencyState ? { state: emergencyState } : {}),
+      ...(confirmationDeadlineAt !== undefined
+        ? { confirmationDeadlineAt }
+        : {}),
     };
   }
 
@@ -150,7 +215,8 @@ export class DeviationMonitorService {
     userId: string,
     lat: number,
     lon: number,
+    accuracyMeters?: number,
   ): Promise<DeviationCheckResult> {
-    return this.check(tripId, lat, lon, userId);
+    return this.check(tripId, lat, lon, userId, accuracyMeters);
   }
 }

@@ -1,4 +1,10 @@
 import type {
+  GuardianEmergencyItem,
+  LinkedGuardianMember,
+  PairingRequestsPayload,
+  WsTokenResponse,
+} from "@/types/guardian";
+import type {
   AdminTrip,
   AdminTripDetail,
   AdminUser,
@@ -379,5 +385,49 @@ export const apiClient = {
       );
     }
     return response.blob();
+  },
+
+  // --- Guardian Web Portal & Account Pairing ---
+  claimPairingCode(payload: {
+    code: string;
+    relationship?: string;
+    guardianLabel?: string;
+  }): Promise<{
+    requestId: string;
+    status: string;
+    ownerName: string;
+    relationship: string | null;
+    message: string;
+  }> {
+    return requestProxy("/guardians/pairing-codes/claim", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listPairingRequests(): Promise<PairingRequestsPayload> {
+    return requestProxy<PairingRequestsPayload>("/guardians/pairing-requests");
+  },
+
+  listLinkedMembers(): Promise<LinkedGuardianMember[]> {
+    return requestProxy<LinkedGuardianMember[]>("/guardians/linked-members");
+  },
+
+  listGuardianEmergencies(): Promise<GuardianEmergencyItem[]> {
+    return requestProxy<GuardianEmergencyItem[]>("/guardians/emergencies");
+  },
+
+  acknowledgeGuardianEmergency(eventId: string): Promise<{ id: string }> {
+    return requestProxy<{ id: string }>(
+      `/guardians/emergencies/${encodeURIComponent(eventId)}/acknowledge`,
+      { method: "POST" },
+    );
+  },
+
+  getWsToken(): Promise<WsTokenResponse> {
+    return requestUrl<WsTokenResponse>("/api/auth/ws-token", {
+      cache: "no-store",
+      skipAuthRedirect: true,
+    });
   },
 };
