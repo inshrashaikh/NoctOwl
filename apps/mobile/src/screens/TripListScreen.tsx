@@ -3,6 +3,7 @@ import axios, { AxiosError } from 'axios';
 import * as Location from 'expo-location';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
@@ -88,6 +89,10 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
   const [sharingStatus, setSharingStatus] =
     useState<LocationSharingStatusDto | null>(null);
   const [sharingBusy, setSharingBusy] = useState(false);
+  const [creatingTrip, setCreatingTrip] = useState(false);
+  const [creatingSource, setCreatingSource] = useState<'new' | 'nav' | null>(
+    null,
+  );
 
   useEffect(() => {
     setServerInput(apiBaseUrl);
@@ -245,33 +250,44 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
     await handleSaveAndTestServer(getApiBaseUrl());
   };
 
-  const handleCreateTrip = async (): Promise<void> => {
+  const handleCreateTrip = async (
+    source: 'new' | 'nav' = 'new',
+  ): Promise<void> => {
+    if (creatingTrip) return;
+    setCreatingTrip(true);
+    setCreatingSource(source);
     try {
       let gpsOrigin: { startLat: number; startLon: number } | undefined;
-      try {
-        const perm = await Location.requestForegroundPermissionsAsync();
-        setGpsReady(perm.granted ? 'READY' : 'DENIED');
-        if (perm.granted) {
-          const last = await Location.getLastKnownPositionAsync();
+      if (gpsReady === 'READY') {
+        try {
+          // Guard with a short race so an idle Android location provider never stalls navigation
+          const last = await Promise.race([
+            Location.getLastKnownPositionAsync(),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 700)),
+          ]);
           if (last) {
             gpsOrigin = {
               startLat: last.coords.latitude,
               startLon: last.coords.longitude,
             };
           }
+        } catch {
+          // TripDetailScreen handles full GPS detection + manual fallback
         }
-      } catch {
-        // TripDetailScreen handles full GPS detection + manual fallback
       }
+      const note = quickTitle.trim();
       const title =
-        quickTitle.trim() || `Night Trip ${new Date().toLocaleTimeString()}`;
+        note || `Night Trip ${new Date().toLocaleTimeString()}`;
       const created = await createTrip({
         title,
         ...(gpsOrigin ?? {}),
       });
       setQuickTitle('');
       setTrips([created, ...trips]);
-      navigation.navigate('TripDetail', { tripId: created.id });
+      navigation.navigate('TripDetail', {
+        tripId: created.id,
+        ...(note ? { initialDestinationQuery: note } : {}),
+      });
     } catch (err: unknown) {
       const axiosErr = err as AxiosError<{ message?: string | string[] }>;
       const status = axiosErr.response?.status;
@@ -282,7 +298,20 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
           (status
             ? `Server returned HTTP ${status}`
             : describeConnectivityError(getApiBaseUrl()));
-      Alert.alert('Failed to Create Trip', detail);
+      Alert.alert('Unable to Start Trip', detail, [
+        {
+          text: 'Server URL',
+          onPress: () => setShowServerPanel(true),
+        },
+        {
+          text: 'Retry',
+          onPress: () => void handleCreateTrip(source),
+        },
+        { text: 'Dismiss', style: 'cancel' },
+      ]);
+    } finally {
+      setCreatingTrip(false);
+      setCreatingSource(null);
     }
   };
 
@@ -343,7 +372,7 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
       navigation.navigate('TripDetail', { tripId: plannedTripWithRoute.id });
       return;
     }
-    void handleCreateTrip();
+    void handleCreateTrip('nav');
   };
 
   const handleLogout = async (): Promise<void> => {
@@ -484,6 +513,7 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
         data={filteredTrips}
         keyExtractor={(item) => item.id}
         renderItem={renderTrip}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.listContent,
           { paddingBottom: Math.max(24, insets.bottom + 14) },
@@ -602,16 +632,40 @@ export function TripListScreen({ navigation }: Props): React.JSX.Element {
               />
               <View style={styles.heroActions}>
                 <Pressable
-                  style={styles.primaryButton}
-                  onPress={() => void handleCreateTrip()}
+                  style={[
+                    styles.primaryButton,
+                    creatingTrip && styles.heroBtnBusy,
+                  ]}
+                  disabled={creatingTrip}
+                  onPress={() => void handleCreateTrip('new')}
                 >
-                  <Text style={styles.primaryButtonText}>+ New Trip</Text>
+                  {creatingTrip && creatingSource === 'new' ? (
+                    <View style={styles.heroBtnLoadingRow}>
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <Text style={styles.primaryButtonText}>Opening...</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.primaryButtonText}>+ New Trip</Text>
+                  )}
                 </Pressable>
                 <Pressable
-                  style={styles.liveNavHeroBtn}
+                  style={[
+                    styles.liveNavHeroBtn,
+                    creatingTrip && styles.heroBtnBusy,
+                  ]}
+                  disabled={creatingTrip}
                   onPress={handleOpenLiveNavigation}
                 >
-                  <Text style={styles.liveNavHeroBtnText}>Live Navigation</Text>
+                  {creatingTrip && creatingSource === 'nav' ? (
+                    <View style={styles.heroBtnLoadingRow}>
+                      <ActivityIndicator size="small" color="#047857" />
+                      <Text style={styles.liveNavHeroBtnText}>Starting...</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.liveNavHeroBtnText}>
+                      Live Navigation
+                    </Text>
+                  )}
                 </Pressable>
                 <Pressable
                   style={styles.secondaryButton}
@@ -941,6 +995,14 @@ const styles = StyleSheet.create({
     color: '#047857',
     fontWeight: '700',
     fontSize: 14,
+  },
+  heroBtnLoadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  heroBtnBusy: {
+    opacity: 0.78,
   },
   filterRow: {
     flexDirection: 'row',

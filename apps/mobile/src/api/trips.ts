@@ -45,7 +45,9 @@ export async function createTrip(input: {
   endLon?: number;
 }): Promise<TripSummary> {
   try {
-    const res = await apiClient.post<TripSummary>('/trips', input);
+    const res = await apiClient.post<TripSummary>('/trips', input, {
+      timeout: 4500,
+    });
     return res.data;
   } catch (error: unknown) {
     console.error('createTrip failed:', error);

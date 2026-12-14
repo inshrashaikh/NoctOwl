@@ -30,7 +30,7 @@ export type RootStackParamList = {
   Login: undefined;
   Onboarding: undefined;
   TripList: undefined;
-  TripDetail: { tripId: string };
+  TripDetail: { tripId: string; initialDestinationQuery?: string };
   LiveMap: { tripId: string };
   Contacts: undefined;
   Guardians: undefined;

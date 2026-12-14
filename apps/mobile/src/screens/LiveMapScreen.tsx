@@ -1297,10 +1297,10 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
             type="circle"
             filter={['==', ['get', 'kind'], 'end']}
             paint={{
-              'circle-radius': 8,
+              'circle-radius': 5.5,
               'circle-color': isCompletedTrip ? '#059669' : '#DC2626',
-              'circle-opacity': 0.28,
-              'circle-stroke-width': 2,
+              'circle-opacity': 0.24,
+              'circle-stroke-width': 1.5,
               'circle-stroke-color': '#FFFFFF',
             }}
           />
@@ -1310,14 +1310,24 @@ export function LiveMapScreen({ route, navigation }: Props): React.JSX.Element {
             filter={['==', ['get', 'kind'], 'end']}
             layout={{
               'icon-image': 'destination-pin',
-              'icon-size': 0.78,
+              'icon-size': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                10,
+                0.32,
+                13,
+                0.40,
+                16,
+                0.48,
+              ],
               'icon-anchor': 'bottom',
               'icon-allow-overlap': true,
               'icon-ignore-placement': true,
               'text-field': ['get', 'label'],
               'text-font': MAP_SYMBOL_TEXT_FONT,
-              'text-size': 11.5,
-              'text-offset': [0, 0.35],
+              'text-size': 11,
+              'text-offset': [0, 0.3],
               'text-anchor': 'top',
               'text-max-width': 12,
               'text-optional': true,

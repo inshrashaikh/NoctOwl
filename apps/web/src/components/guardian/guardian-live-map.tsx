@@ -3,8 +3,14 @@
 import * as React from "react";
 import type * as MapLibreType from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Crosshair, Loader2, MapPinOff } from "lucide-react";
-import type { LinkedGuardianMember } from "@/types/guardian";
+import { Crosshair, Layers, Loader2, MapPinOff } from "lucide-react";
+import { apiClient } from "@/lib/api";
+import type {
+  LinkedGuardianMember,
+  SafetyZoneLevel,
+  WebSafetyMarker,
+  WebSafetyZoneFeature,
+} from "@/types/guardian";
 
 const DEFAULT_CENTER: [number, number] = [75.3433, 19.8762]; // Chhatrapati Sambhajinagar
 const VECTOR_STYLE_URL =
@@ -58,6 +64,125 @@ function createCirclePolygon(
   return ring;
 }
 
+const SAFETY_ZONE_COLOR: Record<SafetyZoneLevel, string> = {
+  HIGH_RISK: "#DC2626",
+  MODERATE_RISK: "#D97706",
+  POSITIVE_INDICATOR: "#059669",
+  UNKNOWN_DATA: "#64748B",
+};
+
+type WebSymbolId =
+  | "noctowl-hospital"
+  | "noctowl-police"
+  | "noctowl-hazard"
+  | "noctowl-haven";
+
+function resolveMarkerSymbolId(marker: WebSafetyMarker): WebSymbolId {
+  if (marker.category === "HOSPITAL") return "noctowl-hospital";
+  if (marker.category === "POLICE_STATION") return "noctowl-police";
+  if (
+    marker.category === "ACCIDENT_BLACK_SPOT" ||
+    marker.category === "ROAD_HAZARD"
+  ) {
+    return "noctowl-hazard";
+  }
+  return "noctowl-haven";
+}
+
+function isPrioritySafetyMarker(marker: WebSafetyMarker): boolean {
+  return (
+    marker.category === "HOSPITAL" ||
+    marker.category === "POLICE_STATION" ||
+    marker.category === "ACCIDENT_BLACK_SPOT" ||
+    marker.category === "ROAD_HAZARD"
+  );
+}
+
+function drawBadgeImageData(
+  bgColor: string,
+  glyph: "cross" | "shield" | "alert" | "haven",
+): ImageData | null {
+  if (typeof document === "undefined") return null;
+  const size = 40;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  const cx = size / 2;
+  const cy = size / 2;
+
+  ctx.clearRect(0, 0, size, size);
+  ctx.beginPath();
+  ctx.arc(cx, cy, 16, 0, Math.PI * 2);
+  ctx.fillStyle = bgColor;
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = "#FFFFFF";
+  ctx.stroke();
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.strokeStyle = "#FFFFFF";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  if (glyph === "cross") {
+    ctx.fillRect(cx - 2.2, cy - 7, 4.4, 14);
+    ctx.fillRect(cx - 7, cy - 2.2, 14, 4.4);
+  } else if (glyph === "shield") {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 7.5);
+    ctx.lineTo(cx + 6.5, cy - 4.5);
+    ctx.lineTo(cx + 5.5, cy + 2.5);
+    ctx.lineTo(cx, cy + 7.5);
+    ctx.lineTo(cx - 5.5, cy + 2.5);
+    ctx.lineTo(cx - 6.5, cy - 4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = bgColor;
+    ctx.font = "bold 9px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("P", cx, cy + 0.5);
+  } else if (glyph === "alert") {
+    ctx.fillRect(cx - 1.8, cy - 6.8, 3.6, 8.2);
+    ctx.beginPath();
+    ctx.arc(cx, cy + 5.2, 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - 6, cy + 0.5);
+    ctx.lineTo(cx - 1.5, cy + 5);
+    ctx.lineTo(cx + 6.5, cy - 4.5);
+    ctx.stroke();
+  }
+
+  return ctx.getImageData(0, 0, size, size);
+}
+
+function registerSafetyMapImages(map: MapLibreType.Map): void {
+  const specs: Array<{
+    id: WebSymbolId;
+    bg: string;
+    glyph: "cross" | "shield" | "alert" | "haven";
+  }> = [
+    { id: "noctowl-hospital", bg: "#059669", glyph: "cross" },
+    { id: "noctowl-police", bg: "#2563EB", glyph: "shield" },
+    { id: "noctowl-hazard", bg: "#DC2626", glyph: "alert" },
+    { id: "noctowl-haven", bg: "#0D9488", glyph: "haven" },
+  ];
+
+  for (const spec of specs) {
+    if (map.hasImage(spec.id)) continue;
+    const imgData = drawBadgeImageData(spec.bg, spec.glyph);
+    if (imgData) {
+      map.addImage(spec.id, imgData, { pixelRatio: 2 });
+    }
+  }
+}
+
 interface GuardianLiveMapProps {
   member: LinkedGuardianMember | null;
   focusedEmergencyCoords?: { lat: number; lon: number; label: string } | null;
@@ -72,15 +197,48 @@ export function GuardianLiveMap({
   const mlModuleRef = React.useRef<typeof MapLibreType | null>(null);
   const memberMarkerRef = React.useRef<MapLibreType.Marker | null>(null);
   const emergencyMarkerRef = React.useRef<MapLibreType.Marker | null>(null);
+  const originMarkerRef = React.useRef<MapLibreType.Marker | null>(null);
   const destMarkerRef = React.useRef<MapLibreType.Marker | null>(null);
+  const activePopupRef = React.useRef<MapLibreType.Popup | null>(null);
 
   const [mapReady, setMapReady] = React.useState(false);
   const [mapLoading, setMapLoading] = React.useState(true);
   const [mapError, setMapError] = React.useState<string | null>(null);
   const [usingFallbackStyle, setUsingFallbackStyle] = React.useState(false);
   const [followEnabled, setFollowEnabled] = React.useState(true);
+  const [showSafetyLayers, setShowSafetyLayers] = React.useState(true);
+  const [safetyZones, setSafetyZones] = React.useState<WebSafetyZoneFeature[]>([]);
+  const [safetyMarkers, setSafetyMarkers] = React.useState<WebSafetyMarker[]>([]);
 
   const ensureOverlayLayers = React.useCallback((map: MapLibreType.Map) => {
+    registerSafetyMapImages(map);
+
+    if (!map.getSource("safety-zones")) {
+      map.addSource("safety-zones", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addLayer({
+        id: "safety-zones-fill",
+        type: "fill",
+        source: "safety-zones",
+        paint: {
+          "fill-color": ["get", "color"],
+          "fill-opacity": 0.14,
+        },
+      });
+      map.addLayer({
+        id: "safety-zones-stroke",
+        type: "line",
+        source: "safety-zones",
+        paint: {
+          "line-color": ["get", "color"],
+          "line-width": 1.3,
+          "line-opacity": 0.55,
+        },
+      });
+    }
+
     if (!map.getSource("gps-accuracy")) {
       map.addSource("gps-accuracy", {
         type: "geojson",
@@ -139,6 +297,100 @@ export function GuardianLiveMap({
           "line-color": "#059669",
           "line-width": 4,
           "line-opacity": 0.9,
+        },
+      });
+    }
+
+    if (!map.getSource("safety-secondary")) {
+      map.addSource("safety-secondary", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+        cluster: true,
+        clusterRadius: 28,
+        clusterMaxZoom: 12.0,
+      });
+      map.addLayer({
+        id: "safety-secondary-cluster",
+        type: "circle",
+        source: "safety-secondary",
+        minzoom: 9.5,
+        maxzoom: 12.2,
+        filter: ["all", ["has", "point_count"], [">=", ["get", "point_count"], 3]],
+        paint: {
+          "circle-color": "#FFFFFF",
+          "circle-radius": ["step", ["get", "point_count"], 9, 10, 11, 25, 13],
+          "circle-opacity": 0.9,
+          "circle-stroke-width": 1.4,
+          "circle-stroke-color": "#475569",
+        },
+      });
+      map.addLayer({
+        id: "safety-secondary-cluster-count",
+        type: "symbol",
+        source: "safety-secondary",
+        minzoom: 9.5,
+        maxzoom: 12.2,
+        filter: ["all", ["has", "point_count"], [">=", ["get", "point_count"], 3]],
+        layout: {
+          "text-field": ["get", "point_count_abbreviated"],
+          "text-size": 10,
+          "text-allow-overlap": true,
+        },
+        paint: {
+          "text-color": "#0F172A",
+        },
+      });
+      map.addLayer({
+        id: "safety-secondary-symbol",
+        type: "symbol",
+        source: "safety-secondary",
+        minzoom: 12.0,
+        filter: ["!", ["has", "point_count"]],
+        layout: {
+          "icon-image": ["get", "symbolId"],
+          "icon-size": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            12.0,
+            0.55,
+            14,
+            0.7,
+            16,
+            0.85,
+          ],
+          "icon-allow-overlap": false,
+          "icon-ignore-placement": false,
+        },
+      });
+    }
+
+    if (!map.getSource("safety-priority")) {
+      map.addSource("safety-priority", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addLayer({
+        id: "safety-priority-symbol",
+        type: "symbol",
+        source: "safety-priority",
+        minzoom: 10.2,
+        layout: {
+          "icon-image": ["get", "symbolId"],
+          "icon-size": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            10.2,
+            0.58,
+            13,
+            0.74,
+            15.5,
+            0.9,
+          ],
+          "icon-allow-overlap": false,
+          "icon-ignore-placement": false,
+          "symbol-sort-key": 1,
         },
       });
     }
@@ -204,6 +456,62 @@ export function GuardianLiveMap({
           }
         });
 
+        const showFeaturePopup = (
+          lngLat: MapLibreType.LngLat,
+          title: string,
+          subtitle: string,
+        ) => {
+          activePopupRef.current?.remove();
+          activePopupRef.current = new ml.Popup({ offset: 12 })
+            .setLngLat(lngLat)
+            .setHTML(
+              `<div style="font-family:sans-serif;font-size:12px;line-height:1.35"><strong>${title}</strong><br/><span style="color:#475569">${subtitle}</span></div>`,
+            )
+            .addTo(map);
+        };
+
+        const bindMarkerPopup = (layerId: string) => {
+          map.on("click", layerId, (ev) => {
+            const feat = ev.features?.[0];
+            if (!feat) return;
+            const props = (feat.properties ?? {}) as Record<string, unknown>;
+            const name = String(props.name ?? "Safety Location");
+            const category = String(props.category ?? "").replace(/_/g, " ");
+            const verification = String(props.verificationStatus ?? "");
+            const details = [category, verification].filter(Boolean).join(" · ");
+            showFeaturePopup(ev.lngLat, name, details || "Verified POI");
+          });
+          map.on("mouseenter", layerId, () => {
+            map.getCanvas().style.cursor = "pointer";
+          });
+          map.on("mouseleave", layerId, () => {
+            map.getCanvas().style.cursor = "";
+          });
+        };
+
+        bindMarkerPopup("safety-priority-symbol");
+        bindMarkerPopup("safety-secondary-symbol");
+
+        map.on("click", "safety-zones-fill", (ev) => {
+          const feat = ev.features?.[0];
+          if (!feat) return;
+          const props = (feat.properties ?? {}) as Record<string, unknown>;
+          const name = String(props.name ?? "Safety Zone");
+          const explanation = String(props.explanation ?? props.zoneLevel ?? "");
+          showFeaturePopup(ev.lngLat, name, explanation);
+        });
+
+        map.on("click", "safety-secondary-cluster", (ev) => {
+          const feat = ev.features?.[0];
+          if (!feat || feat.geometry.type !== "Point") return;
+          const coords = feat.geometry.coordinates as [number, number];
+          map.easeTo({
+            center: coords,
+            zoom: Math.max(map.getZoom() + 1.5, 13.0),
+            duration: 320,
+          });
+        });
+
         const triggerFallbackStyle = () => {
           if (!active || switchedToFallback) return;
           switchedToFallback = true;
@@ -258,6 +566,8 @@ export function GuardianLiveMap({
       active = false;
       if (fallbackTimeout) clearTimeout(fallbackTimeout);
       resizeObserver?.disconnect();
+      activePopupRef.current?.remove();
+      originMarkerRef.current?.remove();
       memberMarkerRef.current?.remove();
       emergencyMarkerRef.current?.remove();
       destMarkerRef.current?.remove();
@@ -266,6 +576,124 @@ export function GuardianLiveMap({
       setMapReady(false);
     };
   }, [ensureOverlayLayers]);
+
+  const focusLat = focusedEmergencyCoords
+    ? Number(focusedEmergencyCoords.lat.toFixed(3))
+    : member?.sharingActive && member.latestLocation
+      ? Number(member.latestLocation.lat.toFixed(3))
+      : DEFAULT_CENTER[1];
+  const focusLon = focusedEmergencyCoords
+    ? Number(focusedEmergencyCoords.lon.toFixed(3))
+    : member?.sharingActive && member.latestLocation
+      ? Number(member.latestLocation.lon.toFixed(3))
+      : DEFAULT_CENTER[0];
+
+  React.useEffect(() => {
+    let active = true;
+    apiClient
+      .getMapSafetyLayers({
+        lat: focusLat,
+        lon: focusLon,
+        radiusMeters: 4500,
+      })
+      .then((data) => {
+        if (!active) return;
+        setSafetyZones(data.safetyZones ?? []);
+        setSafetyMarkers(data.markers ?? []);
+      })
+      .catch(() => {
+        // Optional safety overlay degrades cleanly if user lacks navigation permission
+      });
+    return () => {
+      active = false;
+    };
+  }, [focusLat, focusLon]);
+
+  // Synchronize safety zones & POI layers cleanly
+  React.useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+
+    try {
+      ensureOverlayLayers(map);
+    } catch {
+      return;
+    }
+
+    const zonesSrc = map.getSource("safety-zones") as
+      | MapLibreType.GeoJSONSource
+      | undefined;
+    const prioritySrc = map.getSource("safety-priority") as
+      | MapLibreType.GeoJSONSource
+      | undefined;
+    const secondarySrc = map.getSource("safety-secondary") as
+      | MapLibreType.GeoJSONSource
+      | undefined;
+
+    if (!showSafetyLayers) {
+      zonesSrc?.setData({ type: "FeatureCollection", features: [] });
+      prioritySrc?.setData({ type: "FeatureCollection", features: [] });
+      secondarySrc?.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+
+    if (zonesSrc) {
+      zonesSrc.setData({
+        type: "FeatureCollection",
+        features: safetyZones.map((zone) => ({
+          type: "Feature",
+          id: zone.id,
+          properties: {
+            id: zone.id,
+            name: zone.name,
+            zoneLevel: zone.zoneLevel,
+            explanation: zone.explanation,
+            color: SAFETY_ZONE_COLOR[zone.zoneLevel] ?? "#64748B",
+          },
+          geometry: {
+            type: "Polygon",
+            coordinates: [
+              createCirclePolygon(zone.lon, zone.lat, zone.radiusMeters, 32),
+            ],
+          },
+        })),
+      });
+    }
+
+    const priorityFeatures: GeoJSON.Feature[] = [];
+    const secondaryFeatures: GeoJSON.Feature[] = [];
+    for (const marker of safetyMarkers) {
+      const feature: GeoJSON.Feature = {
+        type: "Feature",
+        id: marker.id,
+        properties: {
+          id: marker.id,
+          name: marker.name,
+          category: marker.category,
+          verificationStatus: marker.verificationStatus,
+          symbolId: resolveMarkerSymbolId(marker),
+        },
+        geometry: {
+          type: "Point",
+          coordinates: [marker.lon, marker.lat],
+        },
+      };
+      if (isPrioritySafetyMarker(marker)) {
+        priorityFeatures.push(feature);
+      } else {
+        secondaryFeatures.push(feature);
+      }
+    }
+
+    prioritySrc?.setData({
+      type: "FeatureCollection",
+      features: priorityFeatures,
+    });
+    secondarySrc?.setData({
+      type: "FeatureCollection",
+      features: secondaryFeatures,
+    });
+  }, [mapReady, showSafetyLayers, safetyZones, safetyMarkers, ensureOverlayLayers]);
 
   // Synchronize live GPS marker, accuracy circle, route, breadcrumbs, & emergency pin
   React.useEffect(() => {
@@ -356,7 +784,31 @@ export function GuardianLiveMap({
       });
     }
 
-    // Destination marker for active route trip
+    // Origin marker for active trip
+    if (
+      member?.sharingActive &&
+      member.activeTrip?.startLat != null &&
+      member.activeTrip?.startLon != null
+    ) {
+      if (!originMarkerRef.current) {
+        const originPin = document.createElement("div");
+        originPin.style.cssText =
+          "width:14px;height:14px;border-radius:9999px;border:2.5px solid #FFFFFF;background:#059669;box-shadow:0 1px 5px rgba(5,150,105,0.45);";
+        originMarkerRef.current = new ml.Marker({ element: originPin });
+      }
+      originMarkerRef.current
+        .setLngLat([member.activeTrip.startLon, member.activeTrip.startLat])
+        .setPopup(
+          new ml.Popup({ offset: 12 }).setText(
+            `Origin (${member.activeTrip.title || "Trip Start"})`,
+          ),
+        )
+        .addTo(map);
+    } else {
+      originMarkerRef.current?.remove();
+    }
+
+    // Proportional destination marker for active route trip (visually distinct from GPS & POIs)
     if (
       member?.sharingActive &&
       member.activeTrip?.endLat != null &&
@@ -365,7 +817,7 @@ export function GuardianLiveMap({
       if (!destMarkerRef.current) {
         const pin = document.createElement("div");
         pin.style.cssText =
-          "width:16px;height:16px;border-radius:9999px;border:3px solid #FFFFFF;background:#0F172A;box-shadow:0 2px 6px rgba(0,0,0,0.35);";
+          "width:15px;height:15px;border-radius:9999px 9999px 9999px 2px;transform:rotate(-45deg);border:2.5px solid #FFFFFF;background:#DC2626;box-shadow:0 2px 6px rgba(220,38,38,0.4);";
         destMarkerRef.current = new ml.Marker({ element: pin });
       }
       destMarkerRef.current
@@ -495,16 +947,52 @@ export function GuardianLiveMap({
         </div>
       )}
 
-      {/* Recenter button */}
+      {/* Map controls: Recenter + Safety Symbols toggle */}
       {mapReady && (
-        <button
-          type="button"
-          onClick={handleRecenter}
-          className="absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-sm hover:bg-white"
-        >
-          <Crosshair className="h-3.5 w-3.5 text-blue-600" />
-          <span>Recenter</span>
-        </button>
+        <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleRecenter}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-sm hover:bg-white"
+          >
+            <Crosshair className="h-3.5 w-3.5 text-blue-600" />
+            <span>Recenter</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSafetyLayers((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold shadow-sm ${
+              showSafetyLayers
+                ? "border-emerald-200 bg-emerald-50/95 text-emerald-800"
+                : "border-slate-200 bg-white/95 text-slate-700"
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>{showSafetyLayers ? "Safety Symbols: On" : "Safety Symbols: Off"}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Compact safety legend bar */}
+      {mapReady && showSafetyLayers && (
+        <div className="pointer-events-none absolute left-3 bottom-3 z-10 hidden flex-wrap items-center gap-2.5 rounded-lg border border-slate-200/90 bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 shadow-sm sm:flex">
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
+            Hospital / Origin
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
+            Police / Live GPS
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-full bg-teal-600" />
+            Safe Haven
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-full bg-red-600" />
+            Risk / Destination
+          </span>
+        </div>
       )}
 
       {/* Honest sharing / stale / unavailable status overlay */}

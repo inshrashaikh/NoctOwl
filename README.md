@@ -15,24 +15,37 @@ Safety-oriented night-travel companion platform featuring route safety scoring, 
    cp .env.example .env
    ```
 
-2. Start the full development stack (database, cache, API, AI service, web admin console, Prometheus, Loki, Promtail, Grafana):
+2. Start the full development stack (PostgreSQL/PostGIS, Redis, NestJS API, Web Portal, AI risk service, Valhalla routing, MinIO, observability) using `./start.sh`:
+
+   ```bash
+   ./start.sh                    # Start all containers + Expo Metro (LAN-ready)
+   ./start.sh start --no-mobile  # Start backend, database, AI & web only
+   ./start.sh status             # Inspect running containers and health endpoints
+   ./start.sh logs api -f        # View or stream logs for a specific service
+   ./start.sh restart --no-build # Safe restart without rebuilding images
+   ./start.sh stop               # Stop containers and script-managed Expo (preserves DB volumes)
+   ```
+
+   Or invoke Docker Compose directly:
 
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
    ```
 
 3. Verify service endpoints locally:
-   - **Core API**: `http://localhost:3000` (`GET /health`, `GET /metrics`)
+   - **Core API**: `http://localhost:3000` (`GET /health/ready`, `GET /metrics`)
+   - **Guardian Web Portal**: `http://localhost:3002/guardian`
    - **Grafana**: `http://localhost:3001` (default `admin` / `admin`)
    - **Admin Web Dashboard**: `http://localhost:3002`
    - **AI Risk Service**: `http://localhost:8000` (`GET /health`, `GET /metrics`)
+   - **Valhalla Routing**: `http://localhost:8002`
    - **Prometheus**: `http://localhost:9090` (`/targets`)
    - **Loki**: `http://localhost:3100`
 
-4. Stop services when finished:
+4. Stop services cleanly when finished (database volumes remain intact):
 
    ```bash
-   docker compose down
+   ./start.sh stop
    ```
 
 ## Valhalla Routing Tiles

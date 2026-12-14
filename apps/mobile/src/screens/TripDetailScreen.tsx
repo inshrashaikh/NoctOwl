@@ -151,7 +151,7 @@ export function TripDetailScreen({
   route,
   navigation,
 }: Props): React.JSX.Element {
-  const { tripId } = route.params;
+  const { tripId, initialDestinationQuery } = route.params;
   const [trip, setTrip] = useState<TripSummary | null>(null);
   const [recordedTrail, setRecordedTrail] = useState<MapLocationPoint[]>([]);
   const [cachedRouteDistanceKm, setCachedRouteDistanceKm] = useState<
@@ -201,7 +201,9 @@ export function TripDetailScreen({
   const [searchingOrigin, setSearchingOrigin] = useState<boolean>(false);
 
   // Destination & Autocomplete state
-  const [destinationQuery, setDestinationQuery] = useState<string>('');
+  const [destinationQuery, setDestinationQuery] = useState<string>(
+    initialDestinationQuery ?? '',
+  );
   const [geocoding, setGeocoding] = useState<boolean>(false);
   const [geocodeResults, setGeocodeResults] = useState<PlaceOption[]>([]);
   const [selectedDestination, setSelectedDestination] =
@@ -1264,10 +1266,10 @@ export function TripDetailScreen({
             type="circle"
             filter={['==', ['get', 'kind'], 'destination']}
             paint={{
-              'circle-radius': 8,
+              'circle-radius': 5.5,
               'circle-color': isCompletedOrCancelled ? '#059669' : '#DC2626',
-              'circle-opacity': 0.28,
-              'circle-stroke-width': 2,
+              'circle-opacity': 0.24,
+              'circle-stroke-width': 1.5,
               'circle-stroke-color': '#FFFFFF',
             }}
           />
@@ -1277,14 +1279,24 @@ export function TripDetailScreen({
             filter={['==', ['get', 'kind'], 'destination']}
             layout={{
               'icon-image': 'destination-pin',
-              'icon-size': 0.78,
+              'icon-size': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                10,
+                0.32,
+                13,
+                0.40,
+                16,
+                0.48,
+              ],
               'icon-anchor': 'bottom',
               'icon-allow-overlap': true,
               'icon-ignore-placement': true,
               'text-field': ['get', 'label'],
               'text-font': MAP_SYMBOL_TEXT_FONT,
-              'text-size': 11.5,
-              'text-offset': [0, 0.35],
+              'text-size': 11,
+              'text-offset': [0, 0.3],
               'text-anchor': 'top',
               'text-max-width': 12,
               'text-optional': true,

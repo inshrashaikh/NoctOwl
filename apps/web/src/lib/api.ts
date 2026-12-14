@@ -2,6 +2,7 @@ import type {
   GuardianEmergencyItem,
   LinkedGuardianMember,
   PairingRequestsPayload,
+  WebSafetyLayersResponse,
   WsTokenResponse,
 } from "@/types/guardian";
 import type {
@@ -438,5 +439,22 @@ export const apiClient = {
       cache: "no-store",
       skipAuthRedirect: true,
     });
+  },
+
+  getMapSafetyLayers(params: {
+    lat: number;
+    lon: number;
+    radiusMeters?: number;
+  }): Promise<WebSafetyLayersResponse> {
+    const query = buildQueryString({
+      lat: params.lat.toFixed(6),
+      lon: params.lon.toFixed(6),
+      radiusMeters: params.radiusMeters ?? 4500,
+      layers:
+        "EMERGENCY_FACILITIES,SAFE_HAVEN_POINTS,ROAD_HAZARD_MARKERS,COMMUNITY_REPORTS",
+    });
+    return requestProxy<WebSafetyLayersResponse>(
+      `/maps/intelligence/layers${query}`,
+    );
   },
 };
